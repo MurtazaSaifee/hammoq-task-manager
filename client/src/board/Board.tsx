@@ -21,7 +21,7 @@ import {
   type Task,
   type TaskFilters,
 } from '@task-manager/shared'
-import { usePrefersReducedMotion } from '../ui/useReducedMotion'
+import { usePrefersReducedMotion } from '../ui/usePrefersReducedMotion'
 import { useToast } from '../ui/Toaster'
 import { Column } from './Column'
 import { CardBody } from './TaskCard'
