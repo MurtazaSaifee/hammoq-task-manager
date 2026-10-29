@@ -16,7 +16,8 @@ export class AppError extends Error {
   }
 }
 
-export function notFound(message = 'Not found'): AppError {
+/** A task the owner cannot see or name: the same answer whether it is missing, trashed or someone else's. */
+export function notFound(message = 'Task not found'): AppError {
   return new AppError(404, 'NOT_FOUND', message)
 }
 
@@ -28,6 +29,16 @@ export function conflict(
   message = 'This task was changed in another tab. Reload it to see the latest version.',
 ): AppError {
   return new AppError(409, 'CONFLICT', message)
+}
+
+/** A request body that is not valid JSON (body-parser). */
+export function malformedJson(message = 'Request body must be valid JSON'): AppError {
+  return new AppError(400, 'VALIDATION_ERROR', message)
+}
+
+/** A request body over the 16 KB limit (ADR-0005), answered before any handler runs. */
+export function payloadTooLarge(message = 'Request body is too large'): AppError {
+  return new AppError(413, 'PAYLOAD_TOO_LARGE', message)
 }
 
 /** ADR-0006 origin lock: the request did not come through CloudFront. Says nothing about why. */

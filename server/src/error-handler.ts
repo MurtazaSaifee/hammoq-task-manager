@@ -1,26 +1,20 @@
 import type { ErrorRequestHandler } from 'express'
-import { AppError } from './errors'
+import { AppError, malformedJson, payloadTooLarge } from './errors'
 
 /**
  * The single place errors become HTTP responses (ADR-0005). Unexpected errors are logged in
  * full on the server and returned to the client as a generic INTERNAL message.
  */
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  if (err instanceof AppError) {
-    res.status(err.status).json({
+  const appError = err instanceof AppError ? err : bodyParserError(err)
+  if (appError) {
+    res.status(appError.status).json({
       error: {
-        code: err.code,
-        message: err.message,
-        ...(err.details !== undefined ? { details: err.details } : {}),
+        code: appError.code,
+        message: appError.message,
+        ...(appError.details !== undefined ? { details: appError.details } : {}),
       },
     })
-    return
-  }
-
-  // Body-parser errors (malformed JSON, oversized body) carry an HTTP status and a `type`.
-  const parseError = toBodyParserError(err)
-  if (parseError) {
-    res.status(parseError.status).json({ error: parseError.body })
     return
   }
 
@@ -30,19 +24,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   })
 }
 
-function toBodyParserError(err: unknown) {
+/** Body-parser errors (malformed JSON, oversized body) carry an HTTP status and a `type`. */
+function bodyParserError(err: unknown): AppError | undefined {
   if (!err || typeof err !== 'object' || !('type' in err) || typeof err.type !== 'string') return undefined
-  if (err.type === 'entity.parse.failed') {
-    return {
-      status: 400,
-      body: { code: 'VALIDATION_ERROR', message: 'Request body must be valid JSON' },
-    }
-  }
-  if (err.type === 'entity.too.large') {
-    return {
-      status: 413,
-      body: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' },
-    }
-  }
+  if (err.type === 'entity.parse.failed') return malformedJson()
+  if (err.type === 'entity.too.large') return payloadTooLarge()
   return undefined
 }
