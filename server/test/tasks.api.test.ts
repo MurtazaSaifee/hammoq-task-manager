@@ -59,6 +59,25 @@ describe('GET /api/tasks?view=board', () => {
     expect(res.status).toBe(400)
     expect(apiErrorBodySchema.parse(res.body).error.code).toBe('VALIDATION_ERROR')
   })
+
+  it('breaks rank ties by id, the same order the client uses', async () => {
+    const owner = browserFor(harness.app)
+    const first = taskResponseSchema.parse((await owner.post('/api/tasks').send({ title: 'first' })).body).task
+    const second = taskResponseSchema.parse((await owner.post('/api/tasks').send({ title: 'second' })).body).task
+    await harness.setRank(first.id, 'a5')
+    await harness.setRank(second.id, 'a5')
+
+    const res = await owner.get('/api/tasks?view=board')
+    const ids = tasksResponseSchema.parse(res.body).tasks.map((t) => t.id)
+    expect(ids).toEqual([first.id, second.id].sort())
+  })
+})
+
+describe('Mongo indexes (spec: tasks collection)', () => {
+  it('indexes ownerId, deletedAt, archivedAt, status and rank, in that order, to cover the view queries', () => {
+    const keys = harness.model.schema.indexes().map(([fields]) => Object.keys(fields).join(','))
+    expect(keys).toEqual(['ownerId,deletedAt,archivedAt,status,rank'])
+  })
 })
 
 describe('POST /api/tasks', () => {

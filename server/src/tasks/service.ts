@@ -166,12 +166,10 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     return toTask(updated)
   }
 
-  /** Lists one view, in board order: column first, then rank (plain string comparison). */
+  /** Lists one view in board order (column, then rank, then id), the same order the client sorts by. */
   async function listView(ownerId: string, view: keyof typeof VIEW_FILTER): Promise<Task[]> {
     const records = await Task.find({ ownerId, ...VIEW_FILTER[view] }).lean<TaskRecord[]>()
-    const columnIndex = (status: string) => STATUSES.indexOf(status as (typeof STATUSES)[number])
-    records.sort((a, b) => columnIndex(a.status) - columnIndex(b.status) || compareRanks(a.rank, b.rank))
-    return records.map(toTask)
+    return records.sort(boardOrder).map(toTask)
   }
 
   return {
@@ -259,21 +257,26 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     },
 
     async archiveDone(ownerId) {
-      const done = await Task.find({ ownerId, status: 'done', ...VIEW_FILTER.board }).lean<TaskRecord[]>()
-      if (done.length === 0) return []
-      const ids = done.map((record) => record._id)
+      // One transaction: either every done task is archived or none is, so a failure never leaves
+      // the board half cleared (ADR-0003). The filter repeats `status: 'done'` so a task moved
+      // out of Done after it was read is not archived by this request.
+      return inTransaction(async (session) => {
+        const done = await Task.find({ ownerId, status: 'done', ...VIEW_FILTER.board })
+          .session(session)
+          .lean<TaskRecord[]>()
+        if (done.length === 0) return []
+        const ids = done.map((record) => record._id)
 
-      await Task.updateMany(
-        { _id: { $in: ids }, ownerId, ...VIEW_FILTER.board },
-        { $set: { archivedAt: new Date() }, $inc: { version: 1 } },
-      )
-      const archived = await Task.find({
-        _id: { $in: ids },
-        ownerId,
-        ...VIEW_FILTER.archive,
-      }).lean<TaskRecord[]>()
-      archived.sort((a, b) => compareRanks(a.rank, b.rank))
-      return archived.map(toTask)
+        await Task.updateMany(
+          { _id: { $in: ids }, ownerId, status: 'done', ...VIEW_FILTER.board },
+          { $set: { archivedAt: new Date() }, $inc: { version: 1 } },
+          { session },
+        )
+        const archived = await Task.find({ _id: { $in: ids }, ownerId, ...VIEW_FILTER.archive })
+          .session(session)
+          .lean<TaskRecord[]>()
+        return archived.sort(boardOrder).map(toTask)
+      })
     },
 
     async trash(ownerId, id) {
@@ -415,10 +418,6 @@ async function findNeighbour(
 
 function selfNeighbour(path: 'prevId' | 'nextId') {
   return validationError([{ path: [path], message: 'A task cannot be placed next to itself' }])
-}
-
-function compareRanks(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0
 }
 
 export function toTask(record: TaskRecord): Task {

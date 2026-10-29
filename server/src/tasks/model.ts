@@ -66,8 +66,9 @@ const taskSchema = new Schema<TaskRecord>(
   { timestamps: true },
 )
 
-// Every query is scoped by owner first; rank ordering is needed within an owner's column.
-taskSchema.index({ ownerId: 1, status: 1, rank: 1 })
+// Every view query filters by owner and the view's deletedAt/archivedAt, then reads a column in rank
+// order (spec: tasks collection).
+taskSchema.index({ ownerId: 1, deletedAt: 1, archivedAt: 1, status: 1, rank: 1 })
 
 /** Returns the Task model bound to this connection (safe to call more than once). */
 export function taskModel(connection: Connection): Model<TaskRecord> {

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiErrorBodySchema, taskResponseSchema, tasksResponseSchema, type Task } from '@task-manager/shared'
 import { browserFor, startTestHarness, type TestHarness } from './helpers/test-app'
 
@@ -172,6 +172,44 @@ describe('archive and unarchive', () => {
     const res = await owner.post('/api/tasks/archive-done')
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ tasks: [] })
+  })
+
+  it('archive-done is all or nothing: a failure after the update leaves every done task on the board', async () => {
+    const owner = browserFor(harness.app)
+    await createTask(owner, { title: 'done one', status: 'done' })
+    await createTask(owner, { title: 'done two', status: 'done' })
+
+    // find() call 1 reads the done tasks, call 2 re-reads the archived ones after the update.
+    const realFind = harness.model.find.bind(harness.model) as (...args: unknown[]) => unknown
+    let calls = 0
+    const spy = vi.spyOn(harness.model, 'find').mockImplementation(((...args: unknown[]) => {
+      calls += 1
+      if (calls === 2) throw new Error('database hiccup after the update')
+      return realFind(...args)
+    }) as unknown as typeof harness.model.find)
+
+    const res = await owner.post('/api/tasks/archive-done')
+    spy.mockRestore()
+
+    expect(res.status).toBe(500)
+    expect(titlesIn(await viewOf(owner, 'board'))).toEqual(['done two', 'done one'])
+    expect(await viewOf(owner, 'archive')).toEqual([])
+  })
+
+  it('archive-done only writes to tasks that are still done and on the board', async () => {
+    const owner = browserFor(harness.app)
+    await createTask(owner, { title: 'done one', status: 'done' })
+
+    const spy = vi.spyOn(harness.model, 'updateMany')
+    const res = await owner.post('/api/tasks/archive-done')
+
+    expect(res.status).toBe(200)
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'done', archivedAt: null, deletedAt: null }),
+      expect.anything(),
+      expect.anything(),
+    )
+    spy.mockRestore()
   })
 })
 
