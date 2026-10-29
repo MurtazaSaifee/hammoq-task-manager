@@ -15,6 +15,24 @@ const titlesIn = (region: HTMLElement) =>
     .queryAllByRole('listitem')
     .map((item) => item.textContent?.trim())
 
+describe('add-task buttons', () => {
+  // Desktop hides the header buttons until hover, unless the column is empty: an empty column has
+  // nothing else to point at, so its + stays visible (ADR-0007). Styling is the only signal here.
+  const addButtonWrapper = (region: HTMLElement, label: string) =>
+    within(region).getByRole('button', { name: label }).parentElement!
+
+  it('keeps the + of an empty column visible, and reveals the + of a column with cards on hover', async () => {
+    fakeApi.seed([{ title: 'Busy', status: 'todo' }])
+    render(<App />)
+
+    const todo = await column('To do')
+    const inProgress = await column('In progress')
+
+    expect(addButtonWrapper(inProgress, 'Add task to In progress')).not.toHaveClass('md:opacity-0')
+    expect(addButtonWrapper(todo, 'Add task to To do')).toHaveClass('md:opacity-0')
+  })
+})
+
 describe('empty board', () => {
   it('shows three columns with counts of zero and a helpful empty state', async () => {
     render(<App />)

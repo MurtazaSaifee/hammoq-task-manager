@@ -44,8 +44,13 @@ export function Column({ status, tasks, filtering, highlighted, today, onOpenTas
           {label}
         </h2>
         <span className="text-[12px] tabular-nums text-pc-muted">{tasks.length}</span>
-        {/* Always visible on phones; on desktop they show on hover or focus within the column (ADR-0007). */}
-        <div className="ml-auto flex items-center gap-1 opacity-100 transition-opacity md:opacity-0 md:group-focus-within/col:opacity-100 md:group-hover/col:opacity-100">
+        {/* Always visible on phones. On desktop they show on hover or focus within a column that has cards;
+            an empty column keeps its + visible, since it has nothing else to point at (ADR-0007). */}
+        <div
+          className={`ml-auto flex items-center gap-1 opacity-100 transition-opacity ${
+            tasks.length > 0 ? 'md:opacity-0 md:group-focus-within/col:opacity-100 md:group-hover/col:opacity-100' : ''
+          }`}
+        >
           {/* Archive all covers every done task, so it is hidden while filters could hide some of them. */}
           {status === 'done' && !filtering && tasks.length > 0 && (
             <button
