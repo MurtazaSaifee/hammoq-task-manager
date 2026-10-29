@@ -37,3 +37,7 @@ export type {
 } from './task'
 export { normalizeTag } from './tag'
 export { rankAtTop } from './rank'
+export { DUE_TONES, dueLabel, toCalendarDate } from './dates'
+export type { DueLabel, DueTone } from './dates'
+export { DUE_FILTERS, EMPTY_FILTERS, hasActiveFilters, matchesFilters } from './filters'
+export type { DueFilter, FilterableTask, TaskFilters } from './filters'
