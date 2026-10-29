@@ -187,10 +187,27 @@ finish() {
 # Run from the repo root so .env lands there.
 cd "$(dirname "$0")/.."
 
-TOTAL_STAGES=5
+TOTAL_STAGES=8
 PROFILE="hammoq"
 REGION="us-east-1"   # CloudFront needs its ACM cert here; keep the whole stack here (ADR-0001)
 DOMAIN="murtazasaifee.com"
+
+# put_secure_parameter NAME VALUE writes an SSM SecureString. The value goes through a 0600 temp
+# file (file://), so it never appears in the process list, and the file is removed afterwards.
+put_secure_parameter() {
+  local name="$1" value="$2" tmp
+  tmp=$(mktemp)
+  chmod 600 "$tmp"
+  printf '%s' "$value" > "$tmp"
+  if aws ssm put-parameter --profile "$PROFILE" --region "$REGION" --name "$name" \
+       --type SecureString --overwrite --value "file://$tmp" >/dev/null; then
+    rm -f "$tmp"
+    printf '  %s✓ wrote%s SecureString %s\n' "$GREEN" "$RESET" "$name"
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
 
 banner "AWS setup for Hammoq Task Manager"
 
@@ -268,6 +285,43 @@ if confirm "Bootstrap aws://$AWS_ACCOUNT_ID/$REGION now?"; then
 else
   SKIPPED+=("cdk bootstrap aws://$AWS_ACCOUNT_ID/$REGION")
 fi
+
+# ── 6 ─────────────────────────────────────────────────────────────────────
+stage "Budget alert email"
+say "A \$2/month AWS Budget emails this address at 50% of actual spend and at 100% forecast."
+ask BUDGET_ALERT_EMAIL "Email for budget alerts:"
+write_env BUDGET_ALERT_EMAIL "$BUDGET_ALERT_EMAIL"
+
+# ── 7 ─────────────────────────────────────────────────────────────────────
+stage "Store the MongoDB Atlas connection string in SSM"
+say "The Atlas URI is a secret. It goes to SSM Parameter Store only: not .env, not templates, not cdk.out."
+open_url "https://cloud.mongodb.com/"
+step "Create a free M0 cluster (or open your existing one)."
+step "Database Access: add a database user with a strong generated password (readWrite on your database)."
+step "Network Access: add 0.0.0.0/0. Lambda has no fixed egress IP, so this is a known limitation (ADR-0001)."
+step "Connect → Drivers: copy the mongodb+srv:// string and replace <password> with the user's password."
+pause "Press Enter once the connection string is copied."
+ask_secret ATLAS_URI "Paste the connection string (input is hidden):"
+if [[ -n "$ATLAS_URI" ]]; then
+  put_secure_parameter /hammoq-task/mongo-uri "$ATLAS_URI"
+else
+  SKIPPED+=("MongoDB URI in SSM: aws ssm put-parameter --type SecureString --name /hammoq-task/mongo-uri --overwrite --value file://<file>")
+  warn "no connection string entered; the API will return 500 until /hammoq-task/mongo-uri exists"
+fi
+unset ATLAS_URI
+
+# ── 8 ─────────────────────────────────────────────────────────────────────
+stage "Generate the origin secret (CloudFront → API)"
+say "CloudFront sends this secret as X-Origin-Verify, and the API rejects requests that lack it."
+if aws ssm get-parameter --profile "$PROFILE" --region "$REGION" --name /hammoq-task/origin-secret \
+     --query Parameter.Name --output text >/dev/null 2>&1; then
+  say "/hammoq-task/origin-secret already exists, so it is kept as it is."
+else
+  ORIGIN_SECRET=$(openssl rand -hex 32)
+  put_secure_parameter /hammoq-task/origin-secret "$ORIGIN_SECRET"
+  unset ORIGIN_SECRET
+fi
+note "Rotating this value needs a CloudFront update as well as the SSM change; see README, Deploy."
 
 finish
 note "Credentials auto-refresh; if they expire, run: aws login --profile $PROFILE"

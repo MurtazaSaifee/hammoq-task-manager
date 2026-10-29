@@ -11,6 +11,11 @@ export interface AppConfig {
    * because they run over plain HTTP.
    */
   secureCookie?: boolean
+  /**
+   * Value of the X-Origin-Verify header that CloudFront adds. Loaded from SSM in the Lambda.
+   * Unused until ticket 07 adds the origin-verify middleware.
+   */
+  originSecret?: string
   tasks: TaskService
 }
 
