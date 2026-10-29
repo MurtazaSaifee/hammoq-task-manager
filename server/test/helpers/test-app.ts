@@ -1,10 +1,10 @@
 import type { Express } from 'express'
-import mongoose from 'mongoose'
+import mongoose, { type Model } from 'mongoose'
 import request from 'supertest'
 import { MongoMemoryReplSet } from 'mongodb-memory-server'
 import { createApp, type AppConfig } from '../../src/app'
 import { createTaskService, type TaskService } from '../../src/tasks/service'
-import { taskModel } from '../../src/tasks/model'
+import { taskModel, type TaskRecord } from '../../src/tasks/model'
 
 /**
  * API test seam: the real Express app wired to a real (in-memory) MongoDB replica set.
@@ -12,6 +12,11 @@ import { taskModel } from '../../src/tasks/model'
  */
 export interface TestHarness {
   app: Express
+  /**
+   * The Task model on the harness connection. Tests use it only to force a failure inside a
+   * write (for example `vi.spyOn(model, 'create')`); assertions still go through HTTP.
+   */
+  model: Model<TaskRecord>
   /** Removes every task, so each test starts from an empty database. */
   reset(): Promise<void>
   /**
@@ -45,13 +50,15 @@ export async function startTestHarness(options: HarnessOptions = {}): Promise<Te
   }
   const app = createApp(config)
 
+  const model = taskModel(connection)
   return {
     app,
+    model,
     async reset() {
-      await taskModel(connection).deleteMany({})
+      await model.deleteMany({})
     },
     async setRank(taskId, rank) {
-      await taskModel(connection).updateOne({ _id: taskId }, { $set: { rank } })
+      await model.updateOne({ _id: taskId }, { $set: { rank } })
     },
     async stop() {
       await connection.close()

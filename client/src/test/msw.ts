@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import {
   compareBoardOrder,
+  nextDueDate,
   rankAtTop,
   rankBetween,
   taskDraftSchema,
@@ -91,6 +92,24 @@ export function createFakeApi() {
     return task
   }
 
+  /**
+   * The server's occurrence rule (ticket 04, ADR-0003): a repeating task with a due date that moves
+   * into Done from another column spawns its next occurrence. Already-done tasks never spawn again.
+   */
+  function spawnFor(before: Task, after: Task): Task | undefined {
+    if (before.status === 'done' || after.status !== 'done' || !after.recurrence || !after.dueDate) return undefined
+    return insert({
+      title: after.title,
+      description: after.description,
+      status: 'todo',
+      priority: after.priority,
+      dueDate: nextDueDate(after.dueDate, after.recurrence),
+      tags: [...after.tags],
+      subtasks: after.subtasks.map((item) => ({ ...item, done: false })),
+      recurrence: { ...after.recurrence },
+    })
+  }
+
   /** Stores a change to one task and bumps its version, as the server does on every write. */
   function save(id: string, changes: Partial<Task>): Task {
     const index = stored.findIndex((t) => t.id === id)
@@ -128,11 +147,13 @@ export function createFakeApi() {
       return fakeError(409, 'CONFLICT', 'The board changed while you were moving this task. Reload and try again.')
     }
 
+    const before = { ...task }
     task.rank = rankBetween(prev?.rank ?? null, next?.rank ?? null)
     task.status = move.status
     task.version += 1
     task.updatedAt = new Date().toISOString()
-    return { status: 200, body: { task: { ...task } } }
+    const spawned = spawnFor(before, task)
+    return { status: 200, body: { task: { ...task }, ...(spawned ? { spawned } : {}) } }
   }
 
   const handlers = [
@@ -187,7 +208,8 @@ export function createFakeApi() {
         ...next,
         rank: next.status === current.status ? current.rank : rankAtColumnTop(next.status, current.id),
       })
-      return HttpResponse.json({ task: updated })
+      const spawned = spawnFor(current, updated)
+      return HttpResponse.json({ task: updated, ...(spawned ? { spawned } : {}) })
     }),
 
     http.post('/api/tasks/archive-done', () => {

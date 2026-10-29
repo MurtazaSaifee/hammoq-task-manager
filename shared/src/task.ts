@@ -215,6 +215,10 @@ export const taskMoveResponseSchema = z.object({
 })
 export type TaskMoveResponse = z.infer<typeof taskMoveResponseSchema>
 
+/** A PATCH answer. `spawned` is set only when the save completed a recurring task (ticket 04). */
+export const taskUpdateResponseSchema = taskMoveResponseSchema
+export type TaskUpdateResponse = TaskMoveResponse
+
 /** ADR-0005 error contract. */
 export const ERROR_CODES = [
   'VALIDATION_ERROR',
