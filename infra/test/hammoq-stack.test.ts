@@ -70,6 +70,23 @@ describe('HammoqStack', () => {
       )
     })
 
+    it('counts, not blocks, SizeRestrictions_BODY in the Core Rule Set, so the app enforces its own 16 KB limit', () => {
+      template.hasResourceProperties('AWS::WAFv2::WebACL', {
+        Rules: Match.arrayWith([
+          Match.objectLike({
+            Name: 'AWSManagedRulesCommonRuleSet',
+            Statement: {
+              ManagedRuleGroupStatement: Match.objectLike({
+                VendorName: 'AWS',
+                Name: 'AWSManagedRulesCommonRuleSet',
+                RuleActionOverrides: [{ Name: 'SizeRestrictions_BODY', ActionToUse: { Count: {} } }],
+              }),
+            },
+          }),
+        ]),
+      })
+    })
+
     it('is attached to the CloudFront distribution', () => {
       template.hasResourceProperties('AWS::CloudFront::Distribution', {
         DistributionConfig: Match.objectLike({ WebACLId: Match.anyValue() }),

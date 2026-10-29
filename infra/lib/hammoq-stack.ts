@@ -170,7 +170,9 @@ export class HammoqStack extends cdk.Stack {
           },
           visibilityConfig: visibility('ApiRateLimit'),
         },
-        managedRule('AWSManagedRulesCommonRuleSet', 1),
+        // SizeRestrictions_BODY is counted, not blocked: the app's own 16 KB limit answers with a 413
+        // in the ADR-0005 error shape (ADR-0006).
+        managedRule('AWSManagedRulesCommonRuleSet', 1, ['SizeRestrictions_BODY']),
         managedRule('AWSManagedRulesKnownBadInputsRuleSet', 2),
         managedRule('AWSManagedRulesAmazonIpReputationList', 3),
       ],
@@ -272,12 +274,23 @@ function visibility(metricName: string) {
   return { cloudWatchMetricsEnabled: true, metricName, sampledRequestsEnabled: true }
 }
 
-function managedRule(name: string, priority: number): wafv2.CfnWebACL.RuleProperty {
+/**
+ * A managed rule group. `countRules` lists rules inside the group that should count instead of
+ * taking their default action (so they are logged but not enforced by the WAF).
+ */
+function managedRule(name: string, priority: number, countRules: string[] = []): wafv2.CfnWebACL.RuleProperty {
+  const ruleActionOverrides = countRules.map((ruleName) => ({ name: ruleName, actionToUse: { count: {} } }))
   return {
     name,
     priority,
     overrideAction: { none: {} },
-    statement: { managedRuleGroupStatement: { vendorName: 'AWS', name } },
+    statement: {
+      managedRuleGroupStatement: {
+        vendorName: 'AWS',
+        name,
+        ...(ruleActionOverrides.length > 0 ? { ruleActionOverrides } : {}),
+      },
+    },
     visibilityConfig: visibility(name),
   }
 }

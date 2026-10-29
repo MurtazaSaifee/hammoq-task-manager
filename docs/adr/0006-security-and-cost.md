@@ -12,7 +12,7 @@ The user wants the public demo hardened against bots and attackers, and has a **
 
 **Edge: CloudFront Free flat-rate plan ($0).** It includes a WAF web ACL (5 rules), DDoS protection, TLS and the Route 53 hosted-zone fee, with no overage charges, and blocked traffic doesn't count toward the 1M requests / 100 GB monthly allowance. You subscribe through the console or CLI after the first `cdk deploy`; this is **not** possible with CloudFormation. WAF rules:
 1. Rate-based rule on `/api/*` (for example 300 requests per 5 minutes per IP)
-2. AWS Core Rule Set
+2. AWS Core Rule Set. Its `SizeRestrictions_BODY` rule is overridden to `count`, so the app's own 16 KB body limit decides, and answers with a 413 in the ADR-0005 error shape. The WAF's size rule would otherwise block with a bare 403 and ignore the app's limit.
 3. Known Bad Inputs
 4. Amazon IP Reputation List
 5. Kept in reserve. The anonymous-IP list is deliberately skipped, because it blocks reviewers on corporate VPNs.
@@ -21,7 +21,7 @@ The Free plan has no Bot Control, CAPTCHA, custom cache policies or custom respo
 
 **API Gateway:** stage throttling (about 20 req/s, burst 40). This is configuration only.
 
-**Origin lock:** CloudFront adds `X-Origin-Verify: <secret>`, and Express rejects requests without it. This closes the direct `execute-api` URL that would otherwise bypass WAF.
+**Origin lock:** CloudFront adds `X-Origin-Verify: <secret>`, and the API rejects requests without it with a 403 `FORBIDDEN`. The Lambda checks this before it connects to Mongo, so a raw `execute-api` request is refused even when the database configuration is broken. Closing the direct `execute-api` URL is what stops it bypassing WAF.
 
 **Inside the app:**
 - strict Zod schemas that reject unknown keys, which blocks mass assignment and NoSQL operator injection
@@ -34,7 +34,7 @@ The Free plan has no Bot Control, CAPTCHA, custom cache policies or custom respo
 
 The Zod and ownership rules each get an API test.
 
-**Secrets:** the Mongo URI and the origin-verify secret live in **SSM Parameter Store `SecureString`** (standard tier, free). Lambda reads them once on a cold start and caches them with the Mongo connection. They never appear in CloudFormation templates, `cdk.out/` or the Lambda console.
+**Secrets:** the Mongo URI and the origin-verify secret live in **SSM Parameter Store `SecureString`** (standard tier, free). Lambda reads the origin secret first and caches it, then reads the Mongo URI and caches the connection, once per cold start. They never appear in CloudFormation templates, `cdk.out/` or the Lambda console.
 
 **Caching:** no custom headers. CDK refreshes the CloudFront cache (`/*`) on deploy, `/api/*` uses `CachingDisabled`, and TanStack Query uses its defaults. The server caches only the Mongo connection and SSM values.
 
