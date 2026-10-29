@@ -1,9 +1,12 @@
 import {
   apiErrorBodySchema,
+  taskMoveResponseSchema,
   taskResponseSchema,
   tasksResponseSchema,
   type Task,
   type TaskDraft,
+  type TaskMove,
+  type TaskMoveResponse,
 } from '@task-manager/shared'
 
 export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
@@ -50,6 +53,11 @@ export async function fetchBoard(): Promise<Task[]> {
 export async function createTask(draft: TaskDraft): Promise<Task> {
   const body = await request('/api/tasks', { method: 'POST', body: draft })
   return taskResponseSchema.parse(body).task
+}
+
+export async function moveTask(taskId: string, move: TaskMove): Promise<TaskMoveResponse> {
+  const body = await request(`/api/tasks/${encodeURIComponent(taskId)}/move`, { method: 'POST', body: move })
+  return taskMoveResponseSchema.parse(body)
 }
 
 /** Message to show for any failed call. Network failures get the generic message. */

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { App } from './App'
@@ -142,5 +142,192 @@ describe('existing tasks', () => {
     expect(within(inProgress).getByText('1')).toBeInTheDocument()
     expect(titlesIn(await column('To do'))).toEqual([])
     expect(within(await column('To do')).queryByText(/nothing to do/i)).toBeInTheDocument()
+  })
+})
+
+/**
+ * jsdom has no layout, so every rect is zero and dnd-kit cannot tell which card is next to which.
+ * This gives each column a x-band (300px apart) and stacks its cards 60px apart, in DOM order.
+ */
+function layoutRect(el: Element): DOMRect {
+  const rect = (x: number, y: number, width: number, height: number) =>
+    ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height, toJSON: () => ({}) }) as DOMRect
+  const section = el.closest('section')
+  if (!section) {
+    // The drag overlay sits outside the columns, and dnd-kit measures it as the active card.
+    // It stands in for the focused card, which stays where it was in the DOM.
+    const focusedCard = document.activeElement?.closest('li')
+    return focusedCard ? layoutRect(focusedCard) : rect(0, 0, 0, 0)
+  }
+  const x = Array.from(document.querySelectorAll('section')).indexOf(section) * 300
+  const card = el.closest('li')
+  if (card && section.contains(card)) {
+    const index = Array.from(section.querySelectorAll('li')).indexOf(card)
+    return rect(x + 10, index * 60 + 40, 280, 50)
+  }
+  // A column is as tall as its cards, so a card is closer to its own column than to a tall empty one.
+  const cards = section.querySelectorAll('li').length
+  return rect(x, 0, 280, Math.max(120, cards * 60 + 60))
+}
+
+/** Picks a card up with the keyboard sensor: focus its handle and press Space. */
+async function pickUp(user: ReturnType<typeof userEvent.setup>, title: string) {
+  const handle = await screen.findByRole('button', { name: title })
+  handle.focus()
+  await user.keyboard('[Space]')
+}
+
+describe('moving tasks with the keyboard', () => {
+  beforeAll(() => {
+    // dnd-kit observes element sizes when it can. jsdom has no ResizeObserver, so stub it.
+    const scope = globalThis as { ResizeObserver?: unknown }
+    if (!scope.ResizeObserver) {
+      scope.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+  })
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return layoutRect(this)
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('moves a card to another column, and it stays there after a reload', async () => {
+    fakeApi.seed([{ title: 'Buy milk', status: 'todo' }])
+    const user = userEvent.setup()
+    const first = render(<App />)
+
+    await within(await column('To do')).findByText('Buy milk')
+    await pickUp(user, 'Buy milk')
+    await user.keyboard('[ArrowRight][Space]')
+
+    expect(await within(await column('In progress')).findByText('Buy milk')).toBeInTheDocument()
+    await waitFor(() => expect(fakeApi.tasks()[0]).toMatchObject({ status: 'in_progress', version: 1 }))
+    first.unmount()
+
+    render(<App />)
+    expect(await within(await column('In progress')).findByText('Buy milk')).toBeInTheDocument()
+    expect(titlesIn(await column('To do'))).toEqual([])
+  })
+
+  it('reorders a card within its column', async () => {
+    // Seeding inserts at the top, so the board reads Second, First.
+    fakeApi.seed([
+      { title: 'First', status: 'todo' },
+      { title: 'Second', status: 'todo' },
+    ])
+    const user = userEvent.setup()
+    render(<App />)
+
+    const todo = await column('To do')
+    await within(todo).findByText('First')
+    expect(titlesIn(todo)).toEqual(['Second', 'First'])
+
+    await pickUp(user, 'First')
+    await user.keyboard('[ArrowUp][Space]')
+
+    await waitFor(() => expect(titlesIn(todo)).toEqual(['First', 'Second']))
+    await waitFor(() => expect(fakeApi.tasks().find((t) => t.title === 'First')?.version).toBe(1))
+  })
+
+  it('moves a card into an empty column', async () => {
+    fakeApi.seed([{ title: 'Ship it', status: 'todo' }])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await within(await column('To do')).findByText('Ship it')
+    await pickUp(user, 'Ship it')
+    await user.keyboard('[ArrowRight][ArrowRight][Space]')
+
+    expect(await within(await column('Done')).findByText('Ship it')).toBeInTheDocument()
+    await waitFor(() => expect(fakeApi.tasks()[0]).toMatchObject({ status: 'done' }))
+  })
+
+  it('shows the card in its new column before the server answers', async () => {
+    fakeApi.seed([{ title: 'Buy milk', status: 'todo' }])
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mswServer.use(
+      http.post('/api/tasks/:id/move', async ({ request, params }) => {
+        await gate
+        const res = fakeApi.move(String(params.id), await request.json())
+        return HttpResponse.json(res.body, { status: res.status })
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    await within(await column('To do')).findByText('Buy milk')
+    await pickUp(user, 'Buy milk')
+    await user.keyboard('[ArrowRight][Space]')
+
+    expect(await within(await column('In progress')).findByText('Buy milk')).toBeInTheDocument()
+    expect(titlesIn(await column('To do'))).toEqual([])
+
+    release()
+    await waitFor(() => expect(fakeApi.tasks()[0]).toMatchObject({ status: 'in_progress', version: 1 }))
+  })
+
+  it('undoes the move and shows a toast when the server fails', async () => {
+    fakeApi.seed([{ title: 'Buy milk', status: 'todo' }])
+    mswServer.use(
+      http.post('/api/tasks/:id/move', () =>
+        HttpResponse.json(
+          { error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } },
+          { status: 500 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    await within(await column('To do')).findByText('Buy milk')
+    await pickUp(user, 'Buy milk')
+    await user.keyboard('[ArrowRight][Space]')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't move the task. Your change was undone.",
+    )
+    await waitFor(async () => expect(titlesIn(await column('To do'))).toEqual(['Buy milk']))
+    expect(titlesIn(await column('In progress'))).toEqual([])
+    expect(fakeApi.tasks()[0]).toMatchObject({ status: 'todo', version: 0 })
+  })
+
+  it('highlights the column the card is over while it is dragged', async () => {
+    fakeApi.seed([{ title: 'Buy milk', status: 'todo' }])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await within(await column('To do')).findByText('Buy milk')
+    await pickUp(user, 'Buy milk')
+    await user.keyboard('[ArrowRight]')
+
+    expect(await column('In progress')).toHaveAttribute('data-drop-target', 'true')
+    expect(await column('To do')).not.toHaveAttribute('data-drop-target', 'true')
+    await user.keyboard('[Escape]')
+  })
+
+  it('cancels a move on Escape and sends nothing', async () => {
+    fakeApi.seed([{ title: 'Buy milk', status: 'todo' }])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await within(await column('To do')).findByText('Buy milk')
+    await pickUp(user, 'Buy milk')
+    await user.keyboard('[ArrowRight][Escape]')
+
+    expect(titlesIn(await column('To do'))).toEqual(['Buy milk'])
+    expect(titlesIn(await column('In progress'))).toEqual([])
+    expect(fakeApi.tasks()[0]).toMatchObject({ status: 'todo', version: 0 })
   })
 })

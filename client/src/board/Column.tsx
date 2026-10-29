@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useDroppable } from '@dnd-kit/core'
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import type { Status, Task } from '@task-manager/shared'
 import { StatusGlyph } from '../ui/StatusGlyph'
 import { EMPTY_COLUMN_TEXT, STATUS_LABEL } from './labels'
@@ -8,17 +10,23 @@ import { TaskCard } from './TaskCard'
 interface ColumnProps {
   status: Status
   tasks: Task[]
+  /** True while a dragged card is over this column. */
+  highlighted: boolean
 }
 
-export function Column({ status, tasks }: ColumnProps) {
+export function Column({ status, tasks, highlighted }: ColumnProps) {
   const label = STATUS_LABEL[status]
   const headingId = `column-${status}`
   const [adding, setAdding] = useState(false)
+  // The column itself is a drop target, so a card can be dropped on an empty column or below the last card.
+  const { setNodeRef } = useDroppable({ id: status })
 
   return (
     <section
+      ref={setNodeRef}
       aria-labelledby={headingId}
-      className="flex min-h-48 flex-col rounded-lg border border-pc-line bg-pc-surface"
+      data-drop-target={highlighted ? 'true' : undefined}
+      className={`flex min-h-48 flex-col rounded-lg border bg-pc-surface ${highlighted ? 'border-pc-accent' : 'border-pc-line'}`}
     >
       <header className="flex items-center gap-2 border-b border-pc-line px-3 py-2.5">
         <span aria-hidden="true">
@@ -40,15 +48,17 @@ export function Column({ status, tasks }: ColumnProps) {
 
       {adding && <QuickAdd status={status} onClose={() => setAdding(false)} />}
 
-      {tasks.length === 0 ? (
-        <p className="px-3 py-6 text-[13px] text-pc-muted">{EMPTY_COLUMN_TEXT[status]}</p>
-      ) : (
-        <ul className="flex flex-col gap-2 p-2">
-          {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} />
-          ))}
-        </ul>
-      )}
+      <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+        {tasks.length === 0 ? (
+          <p className="px-3 py-6 text-[13px] text-pc-muted">{EMPTY_COLUMN_TEXT[status]}</p>
+        ) : (
+          <ul className="flex flex-col gap-2 p-2">
+            {tasks.map((task) => (
+              <TaskCard key={task.id} task={task} />
+            ))}
+          </ul>
+        )}
+      </SortableContext>
     </section>
   )
 }
