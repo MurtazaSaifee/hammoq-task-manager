@@ -60,6 +60,26 @@ function toCalendarDateFromDayNumber(day: number): string {
   return `${year}-${month}-${dayOfMonth}`
 }
 
+/** `calendarDate` moved by whole days. Negative counts move back. */
+export function addCalendarDays(calendarDate: string, days: number): string {
+  return toCalendarDateFromDayNumber(dayNumber(calendarDate) + days)
+}
+
+/**
+ * `calendarDate` moved by whole months. A day that does not exist in the target month is clamped
+ * to that month's last day, so Jan 31 + 1 month is Feb 28, or Feb 29 in a leap year.
+ */
+export function addCalendarMonths(calendarDate: string, months: number): string {
+  const [year, month, day] = calendarDate.split('-').map(Number) as [number, number, number]
+  const monthIndex = month - 1 + months
+  const targetYear = year + Math.floor(monthIndex / 12)
+  const targetMonth = ((monthIndex % 12) + 12) % 12
+  // Day 0 of the following month is the last day of the target month.
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate()
+  const targetDay = Math.min(day, lastDay)
+  return toCalendarDateFromDayNumber(Date.UTC(targetYear, targetMonth, targetDay) / MS_PER_DAY)
+}
+
 /**
  * Short relative label for a due date (ADR-0007, "Precision").
  *

@@ -1,11 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { compareBoardOrder, type Task, type TaskMove, type TaskPatch } from '@task-manager/shared'
+import { compareBoardOrder, dueLabel, toCalendarDate, type Task, type TaskMove, type TaskPatch } from '@task-manager/shared'
 import { createTask, fetchBoard, moveTask, updateTask } from '../api/client'
+import { useToast } from '../ui/Toaster'
 
 export const BOARD_QUERY_KEY = ['tasks', 'board'] as const
 
 export function useBoard() {
   return useQuery({ queryKey: BOARD_QUERY_KEY, queryFn: fetchBoard })
+}
+
+/** The board in order, with the occurrence a completion spawned added (ticket 04). */
+function sortedWith(tasks: Task[], spawned: Task | undefined): Task[] {
+  return (spawned ? [...tasks, spawned] : tasks).sort(compareBoardOrder)
+}
+
+function occurrenceMessage(spawned: Task): string {
+  const due = spawned.dueDate ? dueLabel(spawned.dueDate, toCalendarDate(new Date())).text : 'no date'
+  return `Next occurrence created, due ${due}`
 }
 
 /** Creates a task, then refetches the board so the server's ranks and order are shown. */
@@ -25,10 +36,12 @@ export interface MoveInput {
 
 /**
  * Moves a card. The card jumps to its new place at once (provisional rank, version bumped), the
- * server's answer replaces it, and a failure restores the board from before the move.
+ * server's answer replaces it, and a failure restores the board from before the move. A move into
+ * Done of a repeating task also brings the next occurrence onto the board, with a toast.
  */
 export function useMoveTask() {
   const queryClient = useQueryClient()
+  const toast = useToast()
   return useMutation({
     mutationFn: ({ taskId, move }: MoveInput) => moveTask(taskId, move),
     onMutate: async ({ taskId, move, provisionalRank }) => {
@@ -49,10 +62,11 @@ export function useMoveTask() {
     onError: (_error, _input, context) => {
       if (context?.previous) queryClient.setQueryData(BOARD_QUERY_KEY, context.previous)
     },
-    onSuccess: ({ task }) => {
+    onSuccess: ({ task, spawned }) => {
       queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
-        tasks?.map((t) => (t.id === task.id ? task : t)).sort(compareBoardOrder),
+        tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
       )
+      if (spawned) toast.show({ text: occurrenceMessage(spawned) })
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY }),
   })
@@ -61,8 +75,15 @@ export function useMoveTask() {
 /** Saves a task edit, then refetches the board so cards show the saved values. */
 export function useSaveTask() {
   const queryClient = useQueryClient()
+  const toast = useToast()
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: TaskPatch }) => updateTask(id, patch),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY }),
+    onSuccess: ({ task, spawned }) => {
+      queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
+        tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
+      )
+      if (spawned) toast.show({ text: occurrenceMessage(spawned) })
+      return queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY })
+    },
   })
 }

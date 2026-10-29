@@ -2,12 +2,14 @@ import {
   apiErrorBodySchema,
   taskMoveResponseSchema,
   taskResponseSchema,
+  taskUpdateResponseSchema,
   tasksResponseSchema,
   type Task,
   type TaskDraft,
   type TaskMove,
   type TaskMoveResponse,
   type TaskPatch,
+  type TaskUpdateResponse,
   type TaskView,
 } from '@task-manager/shared'
 
@@ -71,10 +73,13 @@ export async function moveTask(taskId: string, move: TaskMove): Promise<TaskMove
   return taskMoveResponseSchema.parse(body)
 }
 
-/** Saves a task. `patch.version` is the version this client read; a stale one gets a CONFLICT. */
-export async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
+/**
+ * Saves a task. `patch.version` is the version this client read; a stale one gets a CONFLICT.
+ * Moving a repeating task into Done also returns the occurrence it spawned (ticket 04).
+ */
+export async function updateTask(id: string, patch: TaskPatch): Promise<TaskUpdateResponse> {
   const body = await request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch })
-  return taskResponseSchema.parse(body).task
+  return taskUpdateResponseSchema.parse(body)
 }
 
 /** Each lifecycle call returns the task as it now is. */

@@ -39,8 +39,7 @@ export function createTasksRouter(tasks: TaskService): Router {
     const patch = taskPatchSchema.safeParse(req.body)
     if (!patch.success) throw validationError(patch.error.issues)
 
-    const task = await tasks.update(req.ownerId!, req.params.id, patch.data)
-    res.json({ task })
+    res.json(await tasks.update(req.ownerId!, req.params.id, patch.data))
   })
 
   router.post('/tasks/archive-done', async (req, res) => {

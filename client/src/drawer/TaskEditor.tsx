@@ -2,11 +2,13 @@ import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 're
 import {
   DESCRIPTION_MAX_LENGTH,
   PRIORITIES,
+  RECURRENCE_MAX_INTERVAL,
   STATUSES,
   TITLE_MAX_LENGTH,
   taskToDraft,
   type ParsedTaskDraft,
   type Priority,
+  type Recurrence,
   type Status,
   type Task,
 } from '@task-manager/shared'
@@ -34,6 +36,18 @@ const CHOICE =
 const CHOICE_ON = 'border-pc-accent bg-pc-accent-soft text-pc-ink'
 const CHOICE_OFF = 'border-pc-line bg-pc-surface text-pc-muted hover:text-pc-ink'
 
+const INPUT =
+  'rounded-md border border-pc-line-strong bg-pc-surface px-2 py-1 text-[13px] text-pc-ink focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent'
+
+const REPEAT_UNIT: Record<Recurrence['frequency'], string> = { daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)' }
+
+/** A repeat interval as typed: a whole number from 1 to the maximum, otherwise null (Save is then off). */
+function parseInterval(text: string): number | null {
+  if (!/^\d+$/.test(text)) return null
+  const value = Number(text)
+  return value >= 1 && value <= RECURRENCE_MAX_INTERVAL ? value : null
+}
+
 interface TaskEditorProps {
   /** The task being edited. Undefined when creating. */
   task?: Task
@@ -46,21 +60,40 @@ interface TaskEditorProps {
 
 /**
  * The drawer's form. Local draft state; nothing is sent until Save changes (or Cmd/Ctrl+Enter).
- * Cancel and Escape drop the draft. Recurrence is carried through unchanged (ticket 04 adds its UI).
+ * Cancel and Escape drop the draft. A repeat needs a due date, and clearing the due date clears it.
  */
 export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: TaskEditorProps) {
   const isNew = task === undefined
   const [draft, setDraft] = useState<ParsedTaskDraft>(() => (task ? taskToDraft(task) : EMPTY_DRAFT))
+  // The interval as typed. It can be briefly empty or out of range while the user types; Save is off then.
+  const [intervalText, setIntervalText] = useState(() => String(task?.recurrence?.interval ?? 1))
+  const interval = parseInterval(intervalText)
+  const repeatValid = draft.recurrence === null || interval !== null
   const createTask = useCreateTask()
   const saveTask = useSaveTask()
   const pending = createTask.isPending || saveTask.isPending
-  const canSave = draft.title.trim().length > 0 && !pending
+  const canSave = draft.title.trim().length > 0 && repeatValid && !pending
 
   const failure = isNew ? createTask.error : saveTask.error
   const failureMessage = failure && !isConflict(failure) ? errorMessage(failure) : null
 
   function set<K extends keyof ParsedTaskDraft>(key: K, value: ParsedTaskDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
+  }
+
+  /** Clearing the due date clears the repeat too, because a repeat needs a due date. */
+  function setDueDate(value: string | null) {
+    setDraft((current) => ({ ...current, dueDate: value, recurrence: value === null ? null : current.recurrence }))
+  }
+
+  function setRepeat(value: Recurrence['frequency'] | 'none') {
+    set('recurrence', value === 'none' ? null : { frequency: value, interval: interval ?? 1 })
+  }
+
+  function changeInterval(text: string) {
+    setIntervalText(text)
+    const value = parseInterval(text)
+    if (value !== null && draft.recurrence) set('recurrence', { ...draft.recurrence, interval: value })
   }
 
   function save() {
@@ -165,17 +198,56 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
                 type="date"
                 aria-label="Due date"
                 value={draft.dueDate ?? ''}
-                onChange={(event) => set('dueDate', event.target.value === '' ? null : event.target.value)}
-                className="rounded-md border border-pc-line-strong bg-pc-surface px-2 py-1 text-[13px] text-pc-ink focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
+                onChange={(event) => setDueDate(event.target.value === '' ? null : event.target.value)}
+                className={INPUT}
               />
               <button
                 type="button"
                 disabled={draft.dueDate === null}
-                onClick={() => setDraft((current) => ({ ...current, dueDate: null, recurrence: null }))}
+                onClick={() => setDueDate(null)}
                 className="rounded-md px-2 py-1 text-[12px] text-pc-muted hover:text-pc-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-pc-accent"
               >
                 Clear
               </button>
+            </div>
+          </Row>
+
+          <Row label="Repeat">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Repeat"
+                value={draft.recurrence?.frequency ?? 'none'}
+                disabled={draft.dueDate === null}
+                onChange={(event) => setRepeat(event.target.value as Recurrence['frequency'] | 'none')}
+                className={`${INPUT} disabled:opacity-40`}
+              >
+                <option value="none">Never</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+              {draft.recurrence && (
+                <>
+                  <span className="text-[12px] text-pc-muted">every</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    aria-label="Repeat every"
+                    min={1}
+                    max={RECURRENCE_MAX_INTERVAL}
+                    value={intervalText}
+                    onChange={(event) => changeInterval(event.target.value)}
+                    className={`${INPUT} w-20 tabular-nums`}
+                  />
+                  <span className="text-[12px] text-pc-muted">{REPEAT_UNIT[draft.recurrence.frequency]}</span>
+                </>
+              )}
+              {draft.dueDate === null && <p className="w-full text-[12px] text-pc-muted">Set a due date to repeat.</p>}
+              {draft.recurrence && interval === null && (
+                <p className="w-full text-[12px] text-pc-danger">
+                  Enter a whole number from 1 to {RECURRENCE_MAX_INTERVAL}.
+                </p>
+              )}
             </div>
           </Row>
 
