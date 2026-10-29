@@ -130,7 +130,8 @@ describe('editing a task in the drawer', () => {
     render(<App />)
 
     const cardButton = await card('Card meta')
-    expect(within(cardButton).getByText('2026-11-02')).toBeInTheDocument()
+    // The card shows a relative label (ticket 06); the calendar date stays in the element's datetime.
+    expect(cardButton.querySelector('time')).toHaveAttribute('datetime', '2026-11-02')
     expect(within(cardButton).getByText('1/2')).toBeInTheDocument()
     expect(within(cardButton).getByText('work')).toBeInTheDocument()
     expect(within(cardButton).getByRole('img', { name: 'High priority' })).toBeInTheDocument()

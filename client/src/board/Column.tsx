@@ -7,11 +7,15 @@ import { TaskCard } from './TaskCard'
 
 interface ColumnProps {
   status: Status
+  /** The tasks visible in this column, after filters. */
   tasks: Task[]
+  /** True when filters are active, so an empty column says why it is empty. */
+  filtering: boolean
+  today: string
   onOpenTask: (id: string) => void
 }
 
-export function Column({ status, tasks, onOpenTask }: ColumnProps) {
+export function Column({ status, tasks, filtering, today, onOpenTask }: ColumnProps) {
   const label = STATUS_LABEL[status]
   const headingId = `column-${status}`
   const [adding, setAdding] = useState(false)
@@ -42,11 +46,13 @@ export function Column({ status, tasks, onOpenTask }: ColumnProps) {
       {adding && <QuickAdd status={status} onClose={() => setAdding(false)} />}
 
       {tasks.length === 0 ? (
-        <p className="px-3 py-6 text-[13px] text-pc-muted">{EMPTY_COLUMN_TEXT[status]}</p>
+        <p className="px-3 py-6 text-[13px] text-pc-muted">
+          {filtering ? 'No tasks match these filters' : EMPTY_COLUMN_TEXT[status]}
+        </p>
       ) : (
         <ul className="flex flex-col gap-2 p-2">
           {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} onOpen={onOpenTask} />
+            <TaskCard key={task.id} task={task} today={today} onOpen={onOpenTask} />
           ))}
         </ul>
       )}

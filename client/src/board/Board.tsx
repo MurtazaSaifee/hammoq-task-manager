@@ -1,4 +1,11 @@
-import { STATUSES, type Status, type Task } from '@task-manager/shared'
+import {
+  STATUSES,
+  hasActiveFilters,
+  matchesFilters,
+  type Status,
+  type Task,
+  type TaskFilters,
+} from '@task-manager/shared'
 import { Column } from './Column'
 import { useBoard } from './useBoard'
 
@@ -10,9 +17,13 @@ function groupByStatus(tasks: Task[]): Record<Status, Task[]> {
 
 interface BoardProps {
   onOpenTask: (id: string) => void
+  filters: TaskFilters
+  /** The calendar date that due labels and the due filters are computed against (`YYYY-MM-DD`). */
+  today: string
+  onClearFilters: () => void
 }
 
-export function Board({ onOpenTask }: BoardProps) {
+export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps) {
   const board = useBoard()
 
   if (board.isPending) {
@@ -27,7 +38,10 @@ export function Board({ onOpenTask }: BoardProps) {
   }
 
   const tasks = board.data
-  const groups = groupByStatus(tasks)
+  const visible = tasks.filter((task) => matchesFilters(task, filters, today))
+  const groups = groupByStatus(visible)
+  const filtering = hasActiveFilters(filters)
+  const hidden = tasks.length - visible.length
 
   return (
     <div className="flex flex-col gap-4">
@@ -36,9 +50,29 @@ export function Board({ onOpenTask }: BoardProps) {
           Your board is empty. Press + in To do, type a title and press Enter to add your first task.
         </p>
       )}
+      {filtering && (
+        <p role="status" className="text-[12px] text-pc-muted">
+          <span className="tabular-nums">{hidden} hidden</span>
+          {' · '}
+          <button
+            type="button"
+            onClick={onClearFilters}
+            className="text-pc-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-pc-accent"
+          >
+            Clear filters
+          </button>
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-3">
         {STATUSES.map((status) => (
-          <Column key={status} status={status} tasks={groups[status]} onOpenTask={onOpenTask} />
+          <Column
+            key={status}
+            status={status}
+            tasks={groups[status]}
+            filtering={filtering}
+            today={today}
+            onOpenTask={onOpenTask}
+          />
         ))}
       </div>
     </div>

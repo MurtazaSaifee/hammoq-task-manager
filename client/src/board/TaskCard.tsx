@@ -1,16 +1,26 @@
-import type { Task } from '@task-manager/shared'
+import { dueLabel, type DueTone, type Task } from '@task-manager/shared'
 import { PriorityBars } from '../ui/PriorityBars'
 import { tagColor } from './tagColor'
 
+// ADR-0007: colour only where it means something. Overdue is danger red, due today is amber.
+const DUE_TONE_CLASS: Record<DueTone, string> = {
+  overdue: 'font-medium text-pc-danger',
+  today: 'font-medium text-pc-doing',
+  soon: '',
+  later: '',
+}
+
 interface TaskCardProps {
   task: Task
+  today: string
   onOpen: (id: string) => void
 }
 
 /** One task on the board: the whole card opens the drawer. Meta rows only appear when they have content. */
-export function TaskCard({ task, onOpen }: TaskCardProps) {
+export function TaskCard({ task, today, onOpen }: TaskCardProps) {
   const total = task.subtasks.length
   const done = task.subtasks.filter((item) => item.done).length
+  const due = task.dueDate ? dueLabel(task.dueDate, today) : null
 
   return (
     <li className="rounded-md border border-pc-line bg-pc-surface text-[13px] text-pc-ink hover:border-pc-line-strong">
@@ -29,7 +39,11 @@ export function TaskCard({ task, onOpen }: TaskCardProps) {
 
         {(task.dueDate || total > 0 || task.tags.length > 0) && (
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[12px] text-pc-muted">
-            {task.dueDate && <span className="tabular-nums">{task.dueDate}</span>}
+            {due && task.dueDate && (
+              <time dateTime={task.dueDate} data-tone={due.tone} className={`tabular-nums ${DUE_TONE_CLASS[due.tone]}`}>
+                {due.text}
+              </time>
+            )}
             {total > 0 && <span className="tabular-nums">{`${done}/${total}`}</span>}
             {task.tags.map((tag) => (
               <span key={tag} className="inline-flex items-center gap-1.5">
