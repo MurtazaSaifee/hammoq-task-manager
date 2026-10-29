@@ -51,10 +51,7 @@ export function TagField({ tags, knownTags, onChange }: TagFieldProps) {
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {tags.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center gap-1.5 rounded-full border border-pc-line bg-pc-canvas py-0.5 pr-1 pl-2 text-[12px] text-pc-ink"
-            >
+            <span key={tag} className="inline-flex items-center gap-1.5 text-[12px] text-pc-muted">
               <span aria-hidden="true" className="size-2 rounded-full" style={{ background: tagColor(tag) }} />
               {tag}
               <button
