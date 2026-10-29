@@ -20,6 +20,13 @@ export function notFound(message = 'Not found'): AppError {
   return new AppError(404, 'NOT_FOUND', message)
 }
 
+/** A version mismatch (ADR-0005): the task changed since the client read it. */
+export function conflict(
+  message = 'This task was changed in another tab. Reload it to see the latest version.',
+): AppError {
+  return new AppError(409, 'CONFLICT', message)
+}
+
 export interface IssueLike {
   path: PropertyKey[]
   message: string

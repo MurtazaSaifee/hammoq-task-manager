@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { taskDraftSchema, type Task } from '@task-manager/shared'
+import { taskDraftSchema, taskPatchSchema, type Task } from '@task-manager/shared'
 import { z } from 'zod'
 import { validationError } from '../errors'
 import type { TaskService } from '../tasks/service'
@@ -24,6 +24,14 @@ export function createTasksRouter(tasks: TaskService): Router {
 
     const task = await tasks.create(req.ownerId!, draft.data)
     res.status(201).json({ task })
+  })
+
+  router.patch('/tasks/:id', async (req, res) => {
+    const patch = taskPatchSchema.safeParse(req.body)
+    if (!patch.success) throw validationError(patch.error.issues)
+
+    const task = await tasks.update(req.ownerId!, req.params.id, patch.data)
+    res.json({ task })
   })
 
   return router
