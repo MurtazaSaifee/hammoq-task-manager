@@ -5,6 +5,7 @@ import {
   type Task,
   type TaskDraft,
   type TaskPatch,
+  type TaskView,
 } from '@task-manager/shared'
 
 export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
@@ -23,12 +24,16 @@ export class ApiError extends Error {
 }
 
 /** The one place the client talks to the API. Every response is parsed with the shared schemas. */
-async function request(path: string, init?: { method: 'POST' | 'PATCH'; body: unknown }): Promise<unknown> {
+async function request(
+  path: string,
+  init?: { method: 'POST' | 'PATCH' | 'DELETE'; body?: unknown },
+): Promise<unknown> {
   const url = new URL(path, window.location.origin)
+  const hasBody = init?.body !== undefined
   const res = await fetch(url, {
     method: init?.method ?? 'GET',
-    headers: init ? { 'Content-Type': 'application/json' } : undefined,
-    body: init ? JSON.stringify(init.body) : undefined,
+    headers: hasBody ? { 'Content-Type': 'application/json' } : undefined,
+    body: hasBody ? JSON.stringify(init.body) : undefined,
     credentials: 'same-origin',
   })
   const body: unknown = await res.json().catch(() => undefined)
@@ -43,9 +48,14 @@ async function request(path: string, init?: { method: 'POST' | 'PATCH'; body: un
   return body
 }
 
-export async function fetchBoard(): Promise<Task[]> {
-  const body = await request('/api/tasks?view=board')
+/** Lists one view: the board, the Archive or the Trash (ticket 05). */
+export async function fetchTasks(view: TaskView): Promise<Task[]> {
+  const body = await request(`/api/tasks?view=${view}`)
   return tasksResponseSchema.parse(body).tasks
+}
+
+export async function fetchBoard(): Promise<Task[]> {
+  return fetchTasks('board')
 }
 
 export async function createTask(draft: TaskDraft): Promise<Task> {
@@ -57,6 +67,30 @@ export async function createTask(draft: TaskDraft): Promise<Task> {
 export async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
   const body = await request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch })
   return taskResponseSchema.parse(body).task
+}
+
+/** Each lifecycle call returns the task as it now is. */
+async function taskAction(path: string, method: 'POST' | 'DELETE'): Promise<Task> {
+  const body = await request(path, { method })
+  return taskResponseSchema.parse(body).task
+}
+
+const taskPath = (id: string, suffix = '') => `/api/tasks/${encodeURIComponent(id)}${suffix}`
+
+export const archiveTask = (id: string) => taskAction(taskPath(id, '/archive'), 'POST')
+export const unarchiveTask = (id: string) => taskAction(taskPath(id, '/unarchive'), 'POST')
+export const trashTask = (id: string) => taskAction(taskPath(id), 'DELETE')
+export const restoreTask = (id: string) => taskAction(taskPath(id, '/restore'), 'POST')
+
+/** Archives every done task. Returns them in board order, so Undo can put them back in order. */
+export async function archiveDoneTasks(): Promise<Task[]> {
+  const body = await request('/api/tasks/archive-done', { method: 'POST' })
+  return tasksResponseSchema.parse(body).tasks
+}
+
+/** Removes a task from the Trash for good. Only works on a task that is in the Trash. */
+export async function deleteTaskForever(id: string): Promise<void> {
+  await request(taskPath(id, '/permanent'), { method: 'DELETE' })
 }
 
 /** True when the server refused a save because the task changed since it was read (ADR-0005). */

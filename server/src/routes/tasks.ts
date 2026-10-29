@@ -1,20 +1,22 @@
 import { Router } from 'express'
-import { taskDraftSchema, taskPatchSchema, type Task } from '@task-manager/shared'
-import { z } from 'zod'
+import { taskDraftSchema, taskPatchSchema, taskViewSchema, type Task } from '@task-manager/shared'
 import { validationError } from '../errors'
 import type { TaskService } from '../tasks/service'
 
-/** Views the API knows. Ticket 05 adds 'archive' and 'trash'. */
-const viewSchema = z.enum(['board']).default('board')
+const VIEW_LISTS = {
+  board: (tasks: TaskService, ownerId: string) => tasks.listBoard(ownerId),
+  archive: (tasks: TaskService, ownerId: string) => tasks.listArchive(ownerId),
+  trash: (tasks: TaskService, ownerId: string) => tasks.listTrash(ownerId),
+} as const
 
 export function createTasksRouter(tasks: TaskService): Router {
   const router = Router()
 
   router.get('/tasks', async (req, res) => {
-    const view = viewSchema.safeParse(req.query.view)
+    const view = taskViewSchema.default('board').safeParse(req.query.view)
     if (!view.success) throw validationError(view.error.issues, 'Unknown view')
 
-    const list: Task[] = await tasks.listBoard(req.ownerId!)
+    const list: Task[] = await VIEW_LISTS[view.data](tasks, req.ownerId!)
     res.json({ tasks: list })
   })
 
@@ -32,6 +34,36 @@ export function createTasksRouter(tasks: TaskService): Router {
 
     const task = await tasks.update(req.ownerId!, req.params.id, patch.data)
     res.json({ task })
+  })
+
+  router.post('/tasks/archive-done', async (req, res) => {
+    const archived = await tasks.archiveDone(req.ownerId!)
+    res.json({ tasks: archived })
+  })
+
+  router.post('/tasks/:id/archive', async (req, res) => {
+    const task = await tasks.archive(req.ownerId!, req.params.id)
+    res.json({ task })
+  })
+
+  router.post('/tasks/:id/unarchive', async (req, res) => {
+    const task = await tasks.unarchive(req.ownerId!, req.params.id)
+    res.json({ task })
+  })
+
+  router.delete('/tasks/:id', async (req, res) => {
+    const task = await tasks.trash(req.ownerId!, req.params.id)
+    res.json({ task })
+  })
+
+  router.post('/tasks/:id/restore', async (req, res) => {
+    const task = await tasks.restore(req.ownerId!, req.params.id)
+    res.json({ task })
+  })
+
+  router.delete('/tasks/:id/permanent', async (req, res) => {
+    await tasks.deleteForever(req.ownerId!, req.params.id)
+    res.status(204).end()
   })
 
   return router
