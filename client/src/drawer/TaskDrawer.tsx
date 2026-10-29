@@ -24,6 +24,16 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   const actions = useTaskActions()
   const isNew = target === NEW_TASK
 
+  // Closing returns focus to whatever opened the drawer (a card, New task or C), so keyboard users keep their
+  // place. It is read on the first render, before the drawer's own autofocus moves focus into it.
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  useEffect(
+    () => () => {
+      if (opener?.isConnected) opener.focus()
+    },
+    [opener],
+  )
+
   // Every tag on a task the app has loaded (board, archive or trash), so a tag used only on a filed or
   // trashed task still comes up as a suggestion.
   const knownTags = [

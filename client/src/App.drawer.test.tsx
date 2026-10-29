@@ -191,6 +191,33 @@ describe('checklist (ADR-0003)', () => {
   })
 })
 
+describe('closing the drawer', () => {
+  it('returns focus to the card that opened it', async () => {
+    fakeApi.seed([{ title: 'Draft report', status: 'todo' }])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await openTask(user, 'Draft report')
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await card('Draft report')).toHaveFocus()
+  })
+
+  it('returns focus to New task after Cancel', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    const newButton = await screen.findByRole('button', { name: 'New task' })
+    await user.click(newButton)
+    const dialog = await drawer('New task')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(newButton).toHaveFocus()
+  })
+})
+
 describe('tags (ADR-0003)', () => {
   it('suggests tags already in use, normalises new ones, and saves them', async () => {
     fakeApi.seed([
