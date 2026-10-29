@@ -3,6 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- ADR-0006: everything is self-hosted and inline styles go through CSSOM, so 'self' is enough.
+         frame-ancestors is not honoured in a meta tag; clickjacking is covered by helmet on the API. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
     <title>Task Manager</title>
   </head>
   <body>

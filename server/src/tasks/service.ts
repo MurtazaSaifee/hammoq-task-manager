@@ -1,5 +1,6 @@
 import type { Connection, Types } from 'mongoose'
 import {
+  ACTIVE_TASK_LIMIT,
   STATUSES,
   compareBoardOrder,
   rankAtTop,
@@ -14,7 +15,7 @@ import {
   type Task,
   type TaskMoveResponse,
 } from '@task-manager/shared'
-import { conflict, notFound, validationError } from '../errors'
+import { conflict, notFound, taskLimitReached, validationError } from '../errors'
 import { taskModel, type TaskRecord } from './model'
 
 /**
@@ -62,8 +63,25 @@ const NOT_TRASHED = { deletedAt: null } as const
 /** A Mongo ObjectId in hex. Anything else can't name a task, so it is simply not found. */
 const OBJECT_ID = /^[0-9a-f]{24}$/i
 
-export function createTaskService(connection: Connection): TaskService {
+export interface TaskServiceOptions {
+  /** Most active (board) tasks one owner can hold. Defaults to ACTIVE_TASK_LIMIT (ADR-0005). */
+  activeTaskLimit?: number
+}
+
+export function createTaskService(connection: Connection, options: TaskServiceOptions = {}): TaskService {
   const Task = taskModel(connection)
+  const activeTaskLimit = options.activeTaskLimit ?? ACTIVE_TASK_LIMIT
+
+  /**
+   * Refuses to put one more task on the board once the owner is at the cap (ticket 07). Only
+   * create, unarchive and restore add a board task, so only they call this.
+   * Check-then-write is not atomic, so two racing creates at 499 could both succeed. That is
+   * acceptable for a single-owner personal app.
+   */
+  async function assertRoomOnBoard(ownerId: string): Promise<void> {
+    const active = await Task.countDocuments({ ownerId, ...VIEW_FILTER.board })
+    if (active >= activeTaskLimit) throw taskLimitReached(activeTaskLimit)
+  }
 
   /** Rank for a task placed at the top of a status column (lowest rank among board tasks). */
   async function rankAtTopOf(ownerId: string, status: Status): Promise<string> {
@@ -121,6 +139,7 @@ export function createTaskService(connection: Connection): TaskService {
     },
 
     async create(ownerId, draft) {
+      await assertRoomOnBoard(ownerId)
       const record = await Task.create({
         ownerId,
         ...draft,
@@ -174,6 +193,7 @@ export function createTaskService(connection: Connection): TaskService {
       const current = await loadOwned(ownerId, id)
       if (current.deletedAt) throw notFound()
       if (!current.archivedAt) return toTask(current) // not archived: nothing to change
+      await assertRoomOnBoard(ownerId)
       const rank = await rankAtTopOf(ownerId, current.status)
       return transition(
         ownerId,
@@ -210,6 +230,9 @@ export function createTaskService(connection: Connection): TaskService {
     async restore(ownerId, id) {
       const current = await loadOwned(ownerId, id)
       if (!current.deletedAt) throw notFound() // only a task in the Trash can be restored
+      // A task that was archived before it was trashed comes back to the Archive, not the board, so
+      // it adds no active task and the cap does not apply.
+      if (!current.archivedAt) await assertRoomOnBoard(ownerId)
       const rank = await rankAtTopOf(ownerId, current.status)
       return transition(ownerId, id, { deletedAt: { $ne: null } }, { deletedAt: null, rank })
     },

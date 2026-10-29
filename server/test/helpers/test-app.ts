@@ -27,16 +27,21 @@ export interface HarnessOptions {
   secureCookie?: boolean
   /** Lets a test replace a collaborator, for example to simulate a database failure. */
   wrapService?: (real: TaskService) => TaskService
+  /** Overrides the active-task cap, so cap tests don't create 500 tasks. Defaults to the real 500. */
+  activeTaskLimit?: number
+  /** Turns on origin verification (ADR-0006). Omitted means the check is skipped, as in local dev. */
+  originSecret?: string
 }
 
 export async function startTestHarness(options: HarnessOptions = {}): Promise<TestHarness> {
   const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } })
   const connection = await mongoose.createConnection(replSet.getUri()).asPromise()
-  const real = createTaskService(connection)
+  const real = createTaskService(connection, { activeTaskLimit: options.activeTaskLimit })
   const tasks = options.wrapService ? options.wrapService(real) : real
   const config: AppConfig = {
     secureCookie: options.secureCookie ?? false,
     tasks,
+    originSecret: options.originSecret,
   }
   const app = createApp(config)
 

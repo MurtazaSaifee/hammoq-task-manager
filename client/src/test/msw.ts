@@ -138,7 +138,7 @@ export function createFakeApi() {
   const handlers = [
     http.get('/api/tasks', ({ request }) => {
       const view = taskViewSchema.safeParse(new URL(request.url).searchParams.get('view') ?? 'board')
-      if (!view.success) return reply(fakeError(400, 'VALIDATION_ERROR', 'Unknown view'))
+      if (!view.success) return reply(fakeError(400, 'VALIDATION_ERROR', 'Invalid list request'))
       return HttpResponse.json({ tasks: stored.filter(IN_VIEW[view.data]).sort(byBoardOrder) })
     }),
 

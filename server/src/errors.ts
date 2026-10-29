@@ -30,6 +30,30 @@ export function conflict(
   return new AppError(409, 'CONFLICT', message)
 }
 
+/** ADR-0006 origin lock: the request did not come through CloudFront. Says nothing about why. */
+export function forbidden(message = 'Forbidden'): AppError {
+  return new AppError(403, 'FORBIDDEN', message)
+}
+
+/** Writes that carry a body must be JSON (ticket 07). Reported before the body is read. */
+export function unsupportedMediaType(
+  message = 'Requests that change data must use Content-Type: application/json',
+): AppError {
+  return new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', message)
+}
+
+/**
+ * The owner already has the most active tasks (ADR-0005). The message says what to do, since the
+ * user can only make room by archiving.
+ */
+export function taskLimitReached(limit: number): AppError {
+  return new AppError(
+    422,
+    'TASK_LIMIT_REACHED',
+    `You already have ${limit} active tasks, which is the most the board can hold. Archive some tasks to make room.`,
+  )
+}
+
 export interface IssueLike {
   path: PropertyKey[]
   message: string

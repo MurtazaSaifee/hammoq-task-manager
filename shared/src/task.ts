@@ -26,6 +26,8 @@ export const CHECKLIST_MAX_ITEMS = 50
 export const CHECKLIST_TITLE_MAX_LENGTH = 200
 export const CHECKLIST_ID_MAX_LENGTH = 64
 export const RECURRENCE_MAX_INTERVAL = 365
+/** ADR-0005: the most active (board) tasks one owner can hold. Archived and trashed tasks don't count. */
+export const ACTIVE_TASK_LIMIT = 500
 
 const titleSchema = z
   .string()
@@ -218,8 +220,11 @@ export const ERROR_CODES = [
   'VALIDATION_ERROR',
   'NOT_FOUND',
   'CONFLICT',
-  'INTERNAL',
+  'TASK_LIMIT_REACHED',
+  'FORBIDDEN',
+  'UNSUPPORTED_MEDIA_TYPE',
   'PAYLOAD_TOO_LARGE',
+  'INTERNAL',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
 

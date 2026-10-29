@@ -1,6 +1,9 @@
 import express, { type Express } from 'express'
+import helmet from 'helmet'
 import { errorHandler } from './error-handler'
 import { notFound } from './errors'
+import { requireJsonBody } from './json-only'
+import { originVerify } from './origin-verify'
 import { ownerCookie } from './owner'
 import { createTasksRouter } from './routes/tasks'
 import type { TaskService } from './tasks/service'
@@ -13,23 +16,27 @@ export interface AppConfig {
   secureCookie?: boolean
   /**
    * Value of the X-Origin-Verify header that CloudFront adds. Loaded from SSM in the Lambda.
-   * Unused until ticket 07 adds the origin-verify middleware.
+   * When undefined (local dev and tests) the origin check is skipped (ADR-0006).
    */
   originSecret?: string
   tasks: TaskService
 }
 
 /**
- * Builds the API. Mounted under /api: owner cookie, JSON-only body parsing with a size limit,
- * routes, then the error mapper. Ticket 07 adds origin verification and rate limits here.
+ * Builds the API. Helmet headers go on every response. Under /api the order is: origin verify,
+ * JSON-only writes with a 16 KB body limit, owner cookie, routes, then the error mapper. A request
+ * that fails origin verify never gets an owner cookie.
  */
 export function createApp(config: AppConfig): Express {
   const app = express()
   app.disable('x-powered-by')
+  app.use(helmet())
 
   const api = express.Router()
-  api.use(ownerCookie(config.secureCookie ?? true))
+  api.use(originVerify(config.originSecret))
+  api.use(requireJsonBody())
   api.use(express.json({ limit: '16kb' }))
+  api.use(ownerCookie(config.secureCookie ?? true))
   api.use(createTasksRouter(config.tasks))
   api.use((req, _res, next) => {
     next(notFound(`No API route for ${req.method} ${req.path}`))

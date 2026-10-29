@@ -1,7 +1,11 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { taskDraftSchema, taskMoveSchema, taskPatchSchema, taskViewSchema, type Task } from '@task-manager/shared'
 import { validationError } from '../errors'
 import type { TaskService } from '../tasks/service'
+
+/** Strict like the bodies: an unknown key such as view[$ne] is refused, not ignored. */
+const listQuerySchema = z.strictObject({ view: taskViewSchema.default('board') })
 
 const VIEW_LISTS = {
   board: (tasks: TaskService, ownerId: string) => tasks.listBoard(ownerId),
@@ -13,10 +17,10 @@ export function createTasksRouter(tasks: TaskService): Router {
   const router = Router()
 
   router.get('/tasks', async (req, res) => {
-    const view = taskViewSchema.default('board').safeParse(req.query.view)
-    if (!view.success) throw validationError(view.error.issues, 'Unknown view')
+    const query = listQuerySchema.safeParse(req.query)
+    if (!query.success) throw validationError(query.error.issues, 'Invalid list request')
 
-    const list: Task[] = await VIEW_LISTS[view.data](tasks, req.ownerId!)
+    const list: Task[] = await VIEW_LISTS[query.data.view](tasks, req.ownerId!)
     res.json({ tasks: list })
   })
 
