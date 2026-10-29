@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -21,7 +21,7 @@ import {
   type Task,
   type TaskFilters,
 } from '@task-manager/shared'
-import { Toast } from '../ui/Toast'
+import { useToast } from '../ui/ToastProvider'
 import { Column } from './Column'
 import { CardBody } from './TaskCard'
 import { planMove } from './moves'
@@ -56,10 +56,9 @@ interface BoardProps {
 export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps) {
   const board = useBoard()
   const moveTask = useMoveTask()
+  const toast = useToast()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [overStatus, setOverStatus] = useState<Status | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
-  const dismissToast = useCallback(() => setToast(null), [])
 
   const sensors = useSensors(
     // Mouse: a 5px drag, so a plain click on a card still opens it.
@@ -112,7 +111,7 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     if (!plan) return
     moveTask.mutate(
       { taskId: String(active.id), move: plan.move, provisionalRank: plan.provisionalRank },
-      { onError: () => setToast(MOVE_FAILED_MESSAGE) },
+      { onError: () => toast.show(MOVE_FAILED_MESSAGE) },
     )
   }
 
@@ -161,7 +160,6 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
         </div>
         <DragOverlay>{activeTask ? <CardBody task={activeTask} today={today} lifted /> : null}</DragOverlay>
       </DndContext>
-      {toast && <Toast message={toast} onDismiss={dismissToast} />}
     </>
   )
 }

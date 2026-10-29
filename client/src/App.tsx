@@ -7,6 +7,7 @@ import { useTaskParam } from './drawer/useTaskParam'
 import { FilterChips } from './filters/FilterChips'
 import { SearchField } from './filters/SearchField'
 import { useBoardFilters } from './filters/useBoardFilters'
+import { ToastProvider } from './ui/ToastProvider'
 
 interface AppProps {
   /** Today's calendar date (`YYYY-MM-DD`). Tests pass a fixed one; by default it is the browser's local date. */
@@ -21,7 +22,9 @@ export function App({ today }: AppProps = {}) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <BoardPage today={today} />
+      <ToastProvider>
+        <BoardPage today={today} />
+      </ToastProvider>
     </QueryClientProvider>
   )
 }

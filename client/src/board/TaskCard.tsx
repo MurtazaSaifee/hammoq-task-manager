@@ -2,6 +2,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { dueLabel, type DueTone, type Task } from '@task-manager/shared'
 import { PriorityBars } from '../ui/PriorityBars'
+import { RepeatIcon } from '../ui/RepeatIcon'
 import { tagColor } from './tagColor'
 
 const FRAME = 'rounded-md border border-pc-line bg-pc-surface text-[13px] text-pc-ink'
@@ -37,6 +38,7 @@ function CardFace({ task, today }: { task: Task; today: string }) {
               {due.text}
             </time>
           )}
+          {task.recurrence && <RepeatIcon />}
           {total > 0 && <span className="tabular-nums">{`${done}/${total}`}</span>}
           {task.tags.map((tag) => (
             <span key={tag} className="inline-flex items-center gap-1.5">
