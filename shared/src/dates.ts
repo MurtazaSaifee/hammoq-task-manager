@@ -102,3 +102,14 @@ export function dueLabel(dueDate: string, today: string): DueLabel {
   const text = `${MONTHS[dueMonth - 1]!} ${dueDay}${dueYear === todayYear ? '' : `, ${dueYear}`}`
   return { text, tone: 'later' }
 }
+
+/**
+ * A due date spelled out for the "Next occurrence created" toast: weekday and short date, such as
+ * "Fri, Nov 6". The year is added when the date falls in another year from `today`.
+ */
+export function occurrenceDueLabel(dueDate: string, today: string): string {
+  const [dueYear, dueMonth, dueDay] = dueDate.split('-').map(Number) as [number, number, number]
+  const weekday = WEEKDAYS[dayFromDayNumber(dayNumber(dueDate)).getUTCDay()]!
+  const year = dueYear === Number(today.slice(0, 4)) ? '' : `, ${dueYear}`
+  return `${weekday}, ${MONTHS[dueMonth - 1]!} ${dueDay}${year}`
+}

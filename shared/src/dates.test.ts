@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dueLabel, toCalendarDate } from './dates'
+import { dueLabel, occurrenceDueLabel, toCalendarDate } from './dates'
 
 // Expected values are literals worked out from the calendar, not computed by the code under test.
 // 2026-10-29 is a Thursday. The Sunday that ends its ISO week is 2026-11-01.
@@ -49,6 +49,20 @@ describe('dueLabel', () => {
 
   it('counts overdue days across a year boundary', () => {
     expect(dueLabel('2026-12-30', '2027-01-02')).toEqual({ text: '3 days overdue', tone: 'overdue' })
+  })
+})
+
+describe('occurrenceDueLabel', () => {
+  it.each([
+    // [dueDate, today, text]
+    ['2026-10-29', '2026-10-29', 'Thu, Oct 29'],
+    ['2026-10-30', '2026-10-29', 'Fri, Oct 30'],
+    ['2026-11-06', '2026-10-29', 'Fri, Nov 6'],
+    ['2026-12-31', '2026-10-29', 'Thu, Dec 31'],
+    ['2027-01-10', '2026-12-28', 'Sun, Jan 10, 2027'], // another year: the year is shown
+    ['2028-02-29', '2026-10-29', 'Tue, Feb 29, 2028'], // a leap day, two years on
+  ])('formats %s seen on %s as %j', (dueDate, today, text) => {
+    expect(occurrenceDueLabel(dueDate, today)).toBe(text)
   })
 })
 

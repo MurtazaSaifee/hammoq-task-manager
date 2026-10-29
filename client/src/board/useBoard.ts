@@ -1,5 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { compareBoardOrder, dueLabel, toCalendarDate, type Task, type TaskMove, type TaskPatch } from '@task-manager/shared'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import {
+  compareBoardOrder,
+  occurrenceDueLabel,
+  toCalendarDate,
+  type Task,
+  type TaskMove,
+  type TaskMoveResponse,
+  type TaskPatch,
+} from '@task-manager/shared'
 import { createTask, fetchBoard, moveTask, updateTask } from '../api/client'
 import { useToast } from '../ui/Toaster'
 
@@ -15,8 +23,21 @@ function sortedWith(tasks: Task[], spawned: Task | undefined): Task[] {
 }
 
 function occurrenceMessage(spawned: Task): string {
-  const due = spawned.dueDate ? dueLabel(spawned.dueDate, toCalendarDate(new Date())).text : 'no date'
-  return `Next occurrence created, due ${due}`
+  if (!spawned.dueDate) return 'Next occurrence created'
+  return `Next occurrence created, due ${occurrenceDueLabel(spawned.dueDate, toCalendarDate(new Date()))}`
+}
+
+type Toast = ReturnType<typeof useToast>
+
+/**
+ * Puts a server answer into the cached board, in board order, and toasts the occurrence the save
+ * or move created. Shared by a move and a drawer save, so both behave the same.
+ */
+function applyServerTask(queryClient: QueryClient, toast: Toast, { task, spawned }: TaskMoveResponse) {
+  queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
+    tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
+  )
+  if (spawned) toast.show({ text: occurrenceMessage(spawned) })
 }
 
 /** Creates a task, then refetches the board so the server's ranks and order are shown. */
@@ -62,12 +83,7 @@ export function useMoveTask() {
     onError: (_error, _input, context) => {
       if (context?.previous) queryClient.setQueryData(BOARD_QUERY_KEY, context.previous)
     },
-    onSuccess: ({ task, spawned }) => {
-      queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
-        tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
-      )
-      if (spawned) toast.show({ text: occurrenceMessage(spawned) })
-    },
+    onSuccess: (response) => applyServerTask(queryClient, toast, response),
     onSettled: () => queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY }),
   })
 }
@@ -78,11 +94,8 @@ export function useSaveTask() {
   const toast = useToast()
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: TaskPatch }) => updateTask(id, patch),
-    onSuccess: ({ task, spawned }) => {
-      queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
-        tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
-      )
-      if (spawned) toast.show({ text: occurrenceMessage(spawned) })
+    onSuccess: (response) => {
+      applyServerTask(queryClient, toast, response)
       return queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY })
     },
   })

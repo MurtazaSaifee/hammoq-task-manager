@@ -1,13 +1,20 @@
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { toCalendarDate } from '@task-manager/shared'
+import { occurrenceDueLabel, toCalendarDate } from '@task-manager/shared'
 import { App } from './App'
 import { fakeApi } from './test/msw'
 
 // App seam for recurrence (ticket 04): the full <App/> in jsdom, talking to the MSW fake.
 // Dates come from the real clock, so the labels do not depend on when the suite runs: a daily task
-// due today has its next occurrence due tomorrow, which the board labels "Tomorrow".
+// due today has its next occurrence due tomorrow, and the toast spells that date out.
+
+/** The toast for an occurrence due tomorrow: weekday and short date, as the app words it. */
+function tomorrowToast(): string {
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  return `Next occurrence created, due ${occurrenceDueLabel(toCalendarDate(tomorrow), toCalendarDate(new Date()))}`
+}
 
 const column = (name: 'To do' | 'In progress' | 'Done') => screen.findByRole('region', { name })
 
@@ -59,7 +66,7 @@ describe('completing a recurring task in the drawer', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
 
-    expect(await screen.findByText('Next occurrence created, due Tomorrow')).toBeInTheDocument()
+    expect(await screen.findByText(tomorrowToast())).toBeInTheDocument()
     const todo = await column('To do')
     expect(await within(todo).findByRole('button', { name: /^Water plants\b/ })).toBeInTheDocument()
     // The new occurrence is above the task that was already in To do.
@@ -102,7 +109,7 @@ describe('completing a recurring task by dragging it to Done', () => {
     await pickUp(user, 'Water plants')
     await user.keyboard('[ArrowRight][Space]')
 
-    expect(await screen.findByText('Next occurrence created, due Tomorrow')).toBeInTheDocument()
+    expect(await screen.findByText(tomorrowToast())).toBeInTheDocument()
     expect(await within(await column('To do')).findByRole('button', { name: /^Water plants\b/ })).toBeInTheDocument()
     expect(within(await column('Done')).getByRole('button', { name: /^Water plants\b/ })).toBeInTheDocument()
   })
