@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   DESCRIPTION_MAX_LENGTH,
+  FREQUENCIES,
   PRIORITIES,
   RECURRENCE_MAX_INTERVAL,
   STATUSES,
@@ -39,7 +40,20 @@ const CHOICE_OFF = 'border-pc-line bg-pc-surface text-pc-muted hover:text-pc-ink
 const INPUT =
   'rounded-md border border-pc-line-strong bg-pc-surface px-2 py-1 text-[13px] text-pc-ink focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent'
 
+const FREQUENCY_LABEL: Record<Recurrence['frequency'], string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' }
 const REPEAT_UNIT: Record<Recurrence['frequency'], string> = { daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)' }
+
+const STATUS_OPTIONS: ChoiceOption<Status>[] = STATUSES.map((status) => ({
+  value: status,
+  label: STATUS_LABEL[status],
+  icon: <StatusGlyph status={status} size={12} />,
+}))
+
+const PRIORITY_OPTIONS: ChoiceOption<Priority>[] = PRIORITIES.map((priority) => ({
+  value: priority,
+  label: PRIORITY_LABEL[priority],
+  icon: <PriorityBars priority={priority} />,
+}))
 
 /** A repeat interval as typed: a whole number from 1 to the maximum, otherwise null (Save is then off). */
 function parseInterval(text: string): number | null {
@@ -155,41 +169,21 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
 
         <dl className="grid grid-cols-[72px_1fr] items-start gap-x-3 gap-y-3 text-[13px]">
           <Row label="Status">
-            <div role="group" aria-label="Status" className="flex flex-wrap gap-1.5">
-              {STATUSES.map((status: Status) => (
-                <button
-                  key={status}
-                  type="button"
-                  aria-pressed={draft.status === status}
-                  onClick={() => set('status', status)}
-                  className={`${CHOICE} ${draft.status === status ? CHOICE_ON : CHOICE_OFF}`}
-                >
-                  <span aria-hidden="true">
-                    <StatusGlyph status={status} size={12} />
-                  </span>
-                  {STATUS_LABEL[status]}
-                </button>
-              ))}
-            </div>
+            <SegmentedChoice
+              label="Status"
+              value={draft.status}
+              options={STATUS_OPTIONS}
+              onChange={(status) => set('status', status)}
+            />
           </Row>
 
           <Row label="Priority">
-            <div role="group" aria-label="Priority" className="flex flex-wrap gap-1.5">
-              {PRIORITIES.map((priority: Priority) => (
-                <button
-                  key={priority}
-                  type="button"
-                  aria-pressed={draft.priority === priority}
-                  onClick={() => set('priority', priority)}
-                  className={`${CHOICE} ${draft.priority === priority ? CHOICE_ON : CHOICE_OFF}`}
-                >
-                  <span aria-hidden="true">
-                    <PriorityBars priority={priority} />
-                  </span>
-                  {PRIORITY_LABEL[priority]}
-                </button>
-              ))}
-            </div>
+            <SegmentedChoice
+              label="Priority"
+              value={draft.priority}
+              options={PRIORITY_OPTIONS}
+              onChange={(priority) => set('priority', priority)}
+            />
           </Row>
 
           <Row label="Due">
@@ -222,9 +216,11 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
                 className={`${INPUT} disabled:opacity-40`}
               >
                 <option value="none">Never</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
+                {FREQUENCIES.map((frequency) => (
+                  <option key={frequency} value={frequency}>
+                    {FREQUENCY_LABEL[frequency]}
+                  </option>
+                ))}
               </select>
               {draft.recurrence && (
                 <>
@@ -281,6 +277,45 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
         </button>
       </footer>
     </form>
+  )
+}
+
+interface ChoiceOption<T extends string> {
+  value: T
+  label: string
+  icon: ReactNode
+}
+
+/** A row of toggle buttons where exactly one choice is pressed (Status, Priority). */
+function SegmentedChoice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: ChoiceOption<T>[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map((option) => {
+        const pressed = option.value === value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={pressed}
+            onClick={() => onChange(option.value)}
+            className={`${CHOICE} ${pressed ? CHOICE_ON : CHOICE_OFF}`}
+          >
+            <span aria-hidden="true">{option.icon}</span>
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
