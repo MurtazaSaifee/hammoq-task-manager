@@ -9,6 +9,7 @@ import {
   trashTask,
   unarchiveTask,
 } from '../api/client'
+import { taskKeys } from '../api/queryKeys'
 import { useToast } from '../ui/Toaster'
 
 /**
@@ -20,13 +21,13 @@ export function useTaskActions() {
   const queryClient = useQueryClient()
   const toast = useToast()
 
-  async function attempt(work: () => Promise<void>) {
+  async function attempt(work: () => Promise<unknown>) {
     try {
       await work()
     } catch (error) {
       toast.show({ text: errorMessage(error), tone: 'error' })
     } finally {
-      await queryClient.invalidateQueries({ queryKey: ['tasks'] })
+      await queryClient.invalidateQueries({ queryKey: taskKeys.all })
     }
   }
 
@@ -36,7 +37,7 @@ export function useTaskActions() {
         await archiveTask(task.id)
         toast.show({
           text: `Archived "${task.title}"`,
-          action: { label: 'Undo', run: () => attempt(() => unarchiveTask(task.id).then(() => undefined)) },
+          action: { label: 'Undo', run: () => attempt(() => unarchiveTask(task.id)) },
         })
       })
     },
@@ -64,17 +65,17 @@ export function useTaskActions() {
         await trashTask(task.id)
         toast.show({
           text: `Deleted "${task.title}"`,
-          action: { label: 'Undo', run: () => attempt(() => restoreTask(task.id).then(() => undefined)) },
+          action: { label: 'Undo', run: () => attempt(() => restoreTask(task.id)) },
         })
       })
     },
 
     unarchive(task: Task) {
-      return attempt(() => unarchiveTask(task.id).then(() => undefined))
+      return attempt(() => unarchiveTask(task.id))
     },
 
     restore(task: Task) {
-      return attempt(() => restoreTask(task.id).then(() => undefined))
+      return attempt(() => restoreTask(task.id))
     },
 
     deleteForever(task: Task) {

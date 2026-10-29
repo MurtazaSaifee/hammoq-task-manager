@@ -9,12 +9,11 @@ import {
   type TaskPatch,
 } from '@task-manager/shared'
 import { createTask, fetchBoard, moveTask, updateTask } from '../api/client'
+import { taskKeys } from '../api/queryKeys'
 import { useToast } from '../ui/Toaster'
 
-export const BOARD_QUERY_KEY = ['tasks', 'board'] as const
-
 export function useBoard() {
-  return useQuery({ queryKey: BOARD_QUERY_KEY, queryFn: fetchBoard })
+  return useQuery({ queryKey: taskKeys.board, queryFn: fetchBoard })
 }
 
 /** The board in order, with the occurrence a completion spawned added (ticket 04). */
@@ -34,7 +33,7 @@ type Toast = ReturnType<typeof useToast>
  * or move created. Shared by a move and a drawer save, so both behave the same.
  */
 function applyServerTask(queryClient: QueryClient, toast: Toast, { task, spawned }: TaskMoveResponse) {
-  queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
+  queryClient.setQueryData<Task[]>(taskKeys.board, (tasks) =>
     tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
   )
   if (spawned) toast.show({ text: occurrenceMessage(spawned) })
@@ -45,7 +44,7 @@ export function useCreateTask() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: createTask,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: taskKeys.board }),
   })
 }
 
@@ -66,11 +65,11 @@ export function useMoveTask() {
   return useMutation({
     mutationFn: ({ taskId, move }: MoveInput) => moveTask(taskId, move),
     onMutate: async ({ taskId, move, provisionalRank }) => {
-      await queryClient.cancelQueries({ queryKey: BOARD_QUERY_KEY })
-      const previous = queryClient.getQueryData<Task[]>(BOARD_QUERY_KEY)
+      await queryClient.cancelQueries({ queryKey: taskKeys.board })
+      const previous = queryClient.getQueryData<Task[]>(taskKeys.board)
       if (previous) {
         queryClient.setQueryData<Task[]>(
-          BOARD_QUERY_KEY,
+          taskKeys.board,
           previous
             .map((t) =>
               t.id === taskId ? { ...t, status: move.status, rank: provisionalRank, version: t.version + 1 } : t,
@@ -81,10 +80,10 @@ export function useMoveTask() {
       return { previous }
     },
     onError: (_error, _input, context) => {
-      if (context?.previous) queryClient.setQueryData(BOARD_QUERY_KEY, context.previous)
+      if (context?.previous) queryClient.setQueryData(taskKeys.board, context.previous)
     },
     onSuccess: (response) => applyServerTask(queryClient, toast, response),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: taskKeys.board }),
   })
 }
 
@@ -96,7 +95,7 @@ export function useSaveTask() {
     mutationFn: ({ id, patch }: { id: string; patch: TaskPatch }) => updateTask(id, patch),
     onSuccess: (response) => {
       applyServerTask(queryClient, toast, response)
-      return queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY })
+      return queryClient.invalidateQueries({ queryKey: taskKeys.board })
     },
   })
 }

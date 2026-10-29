@@ -34,7 +34,6 @@ import {
 export type SeedTask = Pick<Task, 'title' | 'status'> & Partial<Task>
 type FakeResponse = { status: number; body: Record<string, unknown> }
 
-const compareRanks = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const byBoardOrder = (a: Task, b: Task) => compareBoardOrder(a, b)
 
 /** Which tasks each view shows (ADR-0004). */
@@ -66,7 +65,7 @@ export function createFakeApi() {
   function rankAtColumnTop(status: Status, exceptId?: string): string {
     const top = stored
       .filter((t) => t.status === status && onBoard(t) && t.id !== exceptId)
-      .sort((a, b) => compareRanks(a.rank, b.rank))[0]
+      .sort(byBoardOrder)[0]
     return rankAtTop(top?.rank ?? null)
   }
 

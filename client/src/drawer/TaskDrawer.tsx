@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Task } from '@task-manager/shared'
-import { BOARD_QUERY_KEY, useBoard } from '../board/useBoard'
+import { taskKeys } from '../api/queryKeys'
+import { useBoard } from '../board/useBoard'
 import { useTaskActions } from '../views/useTaskActions'
 import { TaskEditor } from './TaskEditor'
 import { NEW_TASK } from './useTaskParam'
@@ -56,7 +57,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 
   // Another tab saved first: refetch so the drawer shows the latest version, and remount the form on it.
   async function reloadAfterConflict() {
-    await queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY })
+    await queryClient.invalidateQueries({ queryKey: taskKeys.board })
     setConflict(true)
     setReloads((count) => count + 1)
   }
