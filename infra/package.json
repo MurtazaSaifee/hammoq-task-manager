@@ -2,5 +2,22 @@
   "name": "@task-manager/infra",
   "version": "0.0.0",
   "private": true,
-  "description": "Placeholder. The AWS CDK stack (S3, CloudFront, API Gateway, Lambda, WAF) lands in ticket 08."
+  "description": "AWS CDK stack: private S3 site, CloudFront with WAF, HTTP API and Lambda, budget alert (ticket 08).",
+  "scripts": {
+    "synth": "npm --prefix ../client run build && npm --prefix ../server run build && cdk synth",
+    "deploy": "npm --prefix ../client run build && npm --prefix ../server run build && cdk deploy --profile \"${AWS_PROFILE:-hammoq}\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.275.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "aws-cdk": "^2.1146.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
 }

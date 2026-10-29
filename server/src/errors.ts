@@ -20,8 +20,13 @@ export function notFound(message = 'Not found'): AppError {
   return new AppError(404, 'NOT_FOUND', message)
 }
 
-/** The request was based on a stale view: a version or neighbour no longer matches the database. */
-export function conflict(message: string): AppError {
+/**
+ * The client's view is stale (ADR-0005): the task changed since it was read, or a neighbour it
+ * named is no longer where it was.
+ */
+export function conflict(
+  message = 'This task was changed in another tab. Reload it to see the latest version.',
+): AppError {
   return new AppError(409, 'CONFLICT', message)
 }
 

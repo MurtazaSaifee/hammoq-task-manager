@@ -38,7 +38,11 @@ function columnOf(tasks: Task[], overId: string): Status | null {
   return tasks.find((t) => t.id === overId)?.status ?? null
 }
 
-export function Board() {
+interface BoardProps {
+  onOpenTask: (id: string) => void
+}
+
+export function Board({ onOpenTask }: BoardProps) {
   const board = useBoard()
   const moveTask = useMoveTask()
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -47,7 +51,7 @@ export function Board() {
   const dismissToast = useCallback(() => setToast(null), [])
 
   const sensors = useSensors(
-    // Mouse: a 5px drag, so a plain click on a card still does nothing.
+    // Mouse: a 5px drag, so a plain click on a card still opens it.
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
     // Touch: a 200ms press, so scrolling the board still works. Small finger wobble is tolerated.
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
@@ -119,6 +123,7 @@ export function Board() {
                 status={status}
                 tasks={groups[status]}
                 highlighted={overStatus === status}
+                onOpenTask={onOpenTask}
               />
             ))}
           </div>

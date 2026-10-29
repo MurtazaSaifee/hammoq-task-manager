@@ -12,7 +12,7 @@ const column = (name: 'To do' | 'In progress' | 'Done') => screen.findByRole('re
 const titlesIn = (region: HTMLElement) =>
   within(region)
     .queryAllByRole('listitem')
-    .map((item) => item.textContent)
+    .map((item) => item.textContent?.trim())
 
 describe('empty board', () => {
   it('shows three columns with counts of zero and a helpful empty state', async () => {
@@ -170,9 +170,12 @@ function layoutRect(el: Element): DOMRect {
   return rect(x, 0, 280, Math.max(120, cards * 60 + 60))
 }
 
-/** Picks a card up with the keyboard sensor: focus its handle and press Space. */
+/**
+ * Picks a card up with the keyboard sensor: focus its handle and press Space. The card's name
+ * starts with its title and then the priority label, so match the title as a prefix.
+ */
 async function pickUp(user: ReturnType<typeof userEvent.setup>, title: string) {
-  const handle = await screen.findByRole('button', { name: title })
+  const handle = await screen.findByRole('button', { name: new RegExp(`^${title}\\b`) })
   handle.focus()
   await user.keyboard('[Space]')
 }

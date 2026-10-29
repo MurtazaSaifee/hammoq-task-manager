@@ -4,8 +4,12 @@ import {
   rankAtTop,
   rankBetween,
   rankSequence,
+  taskDraftSchema,
+  taskToDraft,
   type ParsedTaskDraft,
   type ParsedTaskMove,
+  type ParsedTaskPatch,
+  type Status,
   type Task,
   type TaskMoveResponse,
 } from '@task-manager/shared'
@@ -13,13 +17,14 @@ import { conflict, notFound, validationError } from '../errors'
 import { taskModel, type TaskRecord } from './model'
 
 /**
- * The task service owns every persistence rule: owner scoping, board order, ranking.
+ * The task service owns every persistence rule: owner scoping, board order, ranking, versions.
  * Routes call it; nothing else touches the Task model. Later tickets add archive, trash,
  * recurrence and the active-task cap here.
  */
 export interface TaskService {
   listBoard(ownerId: string): Promise<Task[]>
   create(ownerId: string, draft: ParsedTaskDraft): Promise<Task>
+  update(ownerId: string, id: string, patch: ParsedTaskPatch): Promise<Task>
   move(ownerId: string, taskId: string, move: ParsedTaskMove): Promise<TaskMoveResponse>
 }
 
@@ -32,33 +37,70 @@ interface Slot {
   rank: string
 }
 
+/** Board tasks are neither archived nor deleted. Missing fields count as null, so old documents match. */
+const ACTIVE = { archivedAt: null, deletedAt: null } as const
+
+/** A Mongo ObjectId in hex. Anything else can't name a task, so it is simply not found. */
+const OBJECT_ID = /^[0-9a-f]{24}$/i
+
 export function createTaskService(connection: Connection): TaskService {
   const Task = taskModel(connection)
 
+  /** Rank for a task placed at the top of a status column (lowest rank among active tasks). */
+  async function rankAtTopOf(ownerId: string, status: Status): Promise<string> {
+    const top = await Task.findOne({ ownerId, status, ...ACTIVE }).sort({ rank: 1 }).lean<TaskRecord>()
+    return rankAtTop(top?.rank ?? null)
+  }
+
   return {
     async listBoard(ownerId) {
-      const records = await Task.find({ ownerId }).lean<TaskRecord[]>()
+      const records = await Task.find({ ownerId, ...ACTIVE }).lean<TaskRecord[]>()
       records.sort(boardOrder)
       return records.map(toTask)
     },
 
     async create(ownerId, draft) {
-      // The top of a column is its lowest rank. A new task goes just above it.
-      const currentTop = await Task.findOne({ ownerId, status: draft.status })
-        .sort({ rank: 1 })
-        .lean<TaskRecord>()
       const record = await Task.create({
         ownerId,
-        title: draft.title,
-        status: draft.status,
-        rank: rankAtTop(currentTop?.rank ?? null),
+        ...draft,
+        rank: await rankAtTopOf(ownerId, draft.status),
         version: 0,
       })
       return toTask(record.toObject())
     },
 
+    async update(ownerId, id, patch) {
+      if (!OBJECT_ID.test(id)) throw notFound()
+
+      const current = await Task.findOne({ _id: id, ownerId }).lean<TaskRecord>()
+      if (!current) throw notFound()
+
+      // Merge the changes into the stored draft, then check the whole result. Rules that span
+      // fields (recurrence needs a due date) are therefore enforced on partial updates too.
+      const { version, ...changes } = patch
+      const merged = taskDraftSchema.safeParse({ ...taskToDraft(toTask(current)), ...changes })
+      if (!merged.success) throw validationError(merged.error.issues)
+      const next = merged.data
+
+      // A status change puts the task at the top of its new column. Other edits keep the rank.
+      const rank = next.status === current.status ? current.rank : await rankAtTopOf(ownerId, next.status)
+
+      // Compare-and-set on the version the client read. Missing match plus existing task is a conflict.
+      const updated = await Task.findOneAndUpdate(
+        { _id: id, ownerId, version },
+        { $set: { ...next, rank }, $inc: { version: 1 } },
+        { returnDocument: 'after' },
+      ).lean<TaskRecord>()
+
+      if (!updated) {
+        const stillExists = await Task.exists({ _id: id, ownerId })
+        throw stillExists ? conflict() : notFound()
+      }
+      return toTask(updated)
+    },
+
     async move(ownerId, taskId, move) {
-      if (!isObjectId(taskId)) throw notFound('Task not found')
+      if (!OBJECT_ID.test(taskId)) throw notFound('Task not found')
       const current = await Task.findOne({ _id: taskId, ownerId }).lean<TaskRecord>()
       if (!current) throw notFound('Task not found')
       if (current.version !== move.version) throw conflict(STALE_TASK_MESSAGE)
@@ -66,7 +108,9 @@ export function createTaskService(connection: Connection): TaskService {
       if (move.nextId === taskId) throw selfNeighbour('nextId')
 
       // The target column without the moved task, in board order.
-      const others = (await Task.find({ ownerId, status: move.status, _id: { $ne: taskId } }).lean<TaskRecord[]>())
+      const others = (
+        await Task.find({ ownerId, status: move.status, ...ACTIVE, _id: { $ne: taskId } }).lean<TaskRecord[]>()
+      )
         .sort(boardOrder)
         .map(toSlot)
 
@@ -142,7 +186,7 @@ async function findNeighbour(
   if (id === null) return undefined
   const found = column.find((slot) => slot._id.toString() === id)
   if (found) return found
-  if (!isObjectId(id)) throw notFound('Neighbour task not found')
+  if (!OBJECT_ID.test(id)) throw notFound('Neighbour task not found')
   const exists = await Task.exists({ _id: id, ownerId })
   if (!exists) throw notFound('Neighbour task not found')
   throw conflict(STALE_BOARD_MESSAGE)
@@ -152,20 +196,21 @@ function selfNeighbour(path: 'prevId' | 'nextId') {
   return validationError([{ path: [path], message: 'A task cannot be placed next to itself' }])
 }
 
-const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i
-
-/** Ids that cannot be ObjectIds are simply not found. Passing them to Mongoose would throw a 500. */
-function isObjectId(id: string): boolean {
-  return OBJECT_ID_PATTERN.test(id)
-}
-
 export function toTask(record: TaskRecord): Task {
   return {
     id: record._id.toString(),
     title: record.title,
+    description: record.description,
     status: record.status,
+    priority: record.priority,
+    dueDate: record.dueDate,
+    tags: [...record.tags],
+    subtasks: record.subtasks.map((item) => ({ id: item.id, title: item.title, done: item.done })),
+    recurrence: record.recurrence ? { frequency: record.recurrence.frequency, interval: record.recurrence.interval } : null,
     rank: record.rank,
     version: record.version,
+    archivedAt: record.archivedAt ? record.archivedAt.toISOString() : null,
+    deletedAt: record.deletedAt ? record.deletedAt.toISOString() : null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   }

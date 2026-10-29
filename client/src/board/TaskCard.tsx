@@ -1,23 +1,64 @@
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Task } from '@task-manager/shared'
+import { PriorityBars } from '../ui/PriorityBars'
+import { tagColor } from './tagColor'
+
+const FRAME = 'rounded-md border border-pc-line bg-pc-surface text-[13px] text-pc-ink'
+const FACE = 'flex w-full flex-col gap-1.5 rounded-md px-3 py-2 text-left'
+
+/** The visible parts of a card: title, priority, and meta rows that only appear when they have content. */
+function CardFace({ task }: { task: Task }) {
+  const total = task.subtasks.length
+  const done = task.subtasks.filter((item) => item.done).length
+  return (
+    <>
+      <span className="flex items-start gap-2">
+        {/* The title comes first in the DOM so it leads the card's accessible name; CSS puts the bars first. */}
+        <span className="min-w-0 break-words">{task.title}</span>{' '}
+        <span className="order-first">
+          <PriorityBars priority={task.priority} />
+        </span>
+      </span>
+
+      {(task.dueDate || total > 0 || task.tags.length > 0) && (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[12px] text-pc-muted">
+          {task.dueDate && <span className="tabular-nums">{task.dueDate}</span>}
+          {total > 0 && <span className="tabular-nums">{`${done}/${total}`}</span>}
+          {task.tags.map((tag) => (
+            <span key={tag} className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: tagColor(tag) }} />
+              {tag}
+            </span>
+          ))}
+        </span>
+      )}
+    </>
+  )
+}
 
 /** How a card looks. The drag overlay renders it too, so the lifted card matches the one left behind. */
 export function CardBody({ task, lifted = false }: { task: Task; lifted?: boolean }) {
   return (
-    <div
-      className={`rounded-md border border-pc-line bg-pc-surface px-3 py-2 text-[13px] text-pc-ink${lifted ? ' shadow-lg' : ''}`}
-    >
-      {task.title}
+    <div className={`${FRAME}${lifted ? ' shadow-lg' : ''}`}>
+      <div className={FACE}>
+        <CardFace task={task} />
+      </div>
     </div>
   )
 }
 
+interface TaskCardProps {
+  task: Task
+  onOpen: (id: string) => void
+}
+
 /**
- * One task in a column. The li stays the list item. dnd-kit's drag handle is the inner div, so
- * it is the element that takes focus and receives the keyboard, mouse and touch listeners.
+ * One task in a column. The li stays the list item. The button is the drag handle and the open
+ * control: dnd-kit's listeners and attributes go on it, so it takes focus and the keyboard, mouse
+ * and touch drags. A click without a drag opens the drawer.
  */
-export function TaskCard({ task }: { task: Task }) {
+export function TaskCard({ task, onOpen }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
   })
@@ -26,15 +67,17 @@ export function TaskCard({ task }: { task: Task }) {
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={isDragging ? 'opacity-40' : undefined}
+      className={`${FRAME} hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}`}
     >
-      <div
+      <button
+        type="button"
         {...attributes}
         {...listeners}
-        className="cursor-grab touch-none focus-visible:outline-2 focus-visible:outline-pc-accent"
+        onClick={() => onOpen(task.id)}
+        className={`${FACE} cursor-grab touch-none focus-visible:outline-2 focus-visible:outline-pc-accent`}
       >
-        <CardBody task={task} />
-      </div>
+        <CardFace task={task} />
+      </button>
     </li>
   )
 }

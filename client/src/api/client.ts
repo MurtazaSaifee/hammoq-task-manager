@@ -7,6 +7,7 @@ import {
   type TaskDraft,
   type TaskMove,
   type TaskMoveResponse,
+  type TaskPatch,
 } from '@task-manager/shared'
 
 export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
@@ -25,7 +26,7 @@ export class ApiError extends Error {
 }
 
 /** The one place the client talks to the API. Every response is parsed with the shared schemas. */
-async function request(path: string, init?: { method: 'POST'; body: unknown }): Promise<unknown> {
+async function request(path: string, init?: { method: 'POST' | 'PATCH'; body: unknown }): Promise<unknown> {
   const url = new URL(path, window.location.origin)
   const res = await fetch(url, {
     method: init?.method ?? 'GET',
@@ -58,6 +59,17 @@ export async function createTask(draft: TaskDraft): Promise<Task> {
 export async function moveTask(taskId: string, move: TaskMove): Promise<TaskMoveResponse> {
   const body = await request(`/api/tasks/${encodeURIComponent(taskId)}/move`, { method: 'POST', body: move })
   return taskMoveResponseSchema.parse(body)
+}
+
+/** Saves a task. `patch.version` is the version this client read; a stale one gets a CONFLICT. */
+export async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
+  const body = await request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch })
+  return taskResponseSchema.parse(body).task
+}
+
+/** True when the server refused a save because the task changed since it was read (ADR-0005). */
+export function isConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'CONFLICT'
 }
 
 /** Message to show for any failed call. Network failures get the generic message. */

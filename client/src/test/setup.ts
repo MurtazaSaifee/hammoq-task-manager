@@ -10,6 +10,8 @@ afterEach(() => {
   cleanup()
   mswServer.resetHandlers()
   fakeApi.reset()
+  // The open task lives in the URL (?task=), so each test starts from a clean address.
+  window.history.replaceState(null, '', '/')
 })
 
 afterAll(() => mswServer.close())

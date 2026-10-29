@@ -12,9 +12,10 @@ interface ColumnProps {
   tasks: Task[]
   /** True while a dragged card is over this column. */
   highlighted: boolean
+  onOpenTask: (id: string) => void
 }
 
-export function Column({ status, tasks, highlighted }: ColumnProps) {
+export function Column({ status, tasks, highlighted, onOpenTask }: ColumnProps) {
   const label = STATUS_LABEL[status]
   const headingId = `column-${status}`
   const [adding, setAdding] = useState(false)
@@ -54,7 +55,7 @@ export function Column({ status, tasks, highlighted }: ColumnProps) {
         ) : (
           <ul className="flex flex-col gap-2 p-2">
             {tasks.map((task) => (
-              <TaskCard key={task.id} task={task} />
+              <TaskCard key={task.id} task={task} onOpen={onOpenTask} />
             ))}
           </ul>
         )}
