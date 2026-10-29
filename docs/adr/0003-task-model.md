@@ -29,11 +29,13 @@ The whole assignment is a task manager, so the task itself should be full-featur
 - copies the title, description, priority, tags and recurrence
 - resets the checklist items to unchecked
 - has status `todo`, ranked at the top of its column
-- has its due date moved forward with date-fns (`addMonths` clamps, so Jan 31 becomes Feb 28)
+- has its due date moved forward with `nextDueDate` in `shared/src/recurrence.ts`, which uses `addCalendarDays` / `addCalendarMonths` from `shared/src/dates.ts` (a month step clamps, so Jan 31 becomes Feb 28, or Feb 29 in a leap year)
 
 The completed task keeps its own state as history. Tests run `MongoMemoryReplSet`, because transactions need a replica set.
 
 **Due dates are date-only:** "overdue" means earlier than today in the browser's local date. This avoids the bug where a midnight-UTC due date shows as the previous day for users in IST.
+
+**Calendar arithmetic:** `shared/src/dates.ts` does all date maths itself, with no date library. A calendar date is converted to a whole day number (days since 1970-01-01, computed with `Date.UTC`), so adding or comparing days never depends on the machine's timezone or daylight saving. Only `toCalendarDate` reads the local clock. Labels (`dueLabel`, `occurrenceDueLabel`) and the week boundary (`endOfWeek`, Monday start) are built on the same helpers.
 
 ## Pushback recorded
 
