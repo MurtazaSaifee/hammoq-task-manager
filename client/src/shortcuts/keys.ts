@@ -4,8 +4,8 @@
  */
 
 /**
- * A key typed into one of these is text, not a shortcut: `/`, `C` and Cmd/Ctrl+K must not fire there.
- * Covers inputs, textareas, selects and anything contenteditable.
+ * A key typed into one of these is text, not a shortcut: `/` and `C` must not fire there. Covers inputs,
+ * textareas, selects and anything contenteditable. Cmd/Ctrl+K is a chord, so it still works there.
  */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -13,11 +13,14 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
-/** `/`, or ⌘K on a Mac and Ctrl+K on other keyboards: focus search. */
-export function isSearchShortcut(event: KeyboardEvent): boolean {
-  if (event.altKey) return false
-  if (event.key === '/') return !event.metaKey && !event.ctrlKey
-  return event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)
+/** `/` on its own: focus search. Ignored while typing (see isTypingTarget). */
+export function isSlashShortcut(event: KeyboardEvent): boolean {
+  return event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey
+}
+
+/** ⌘K on a Mac and Ctrl+K on other keyboards: focus search, even while typing. */
+export function isCommandKShortcut(event: KeyboardEvent): boolean {
+  return event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey
 }
 
 /** `C` with no Cmd, Ctrl or Alt held, so ⌘C and Ctrl+C still copy. */

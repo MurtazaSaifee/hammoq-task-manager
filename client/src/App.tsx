@@ -7,7 +7,7 @@ import { useTaskParam } from './drawer/useTaskParam'
 import { FilterChips } from './filters/FilterChips'
 import { SearchField } from './filters/SearchField'
 import { useBoardFilters } from './filters/useBoardFilters'
-import { isNewTaskShortcut, isSearchShortcut, isTypingTarget } from './shortcuts/keys'
+import { isCommandKShortcut, isNewTaskShortcut, isSlashShortcut, isTypingTarget } from './shortcuts/keys'
 import { ToastProvider } from './ui/Toaster'
 import { ArchiveView } from './views/ArchiveView'
 import { TrashView } from './views/TrashView'
@@ -102,7 +102,8 @@ function BoardPage({ today: todayOverride, target, openTask, openNew, close }: B
   useEffect(() => {
     if (target !== null) return
     function onKeyDown(event: KeyboardEvent) {
-      if (isTypingTarget(event.target) || !isSearchShortcut(event)) return
+      const wantsSearch = isCommandKShortcut(event) || (!isTypingTarget(event.target) && isSlashShortcut(event))
+      if (!wantsSearch) return
       event.preventDefault()
       searchRef.current?.focus()
     }

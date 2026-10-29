@@ -117,14 +117,25 @@ describe('/ and Cmd/Ctrl+K focus search', () => {
     expect(await search()).toHaveFocus()
   })
 
-  it('does not focus search with Cmd+K while typing in a column', async () => {
+  it('focuses search with Cmd+K even while typing in a column, since it is a chord, not text', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await openQuickAdd(user)
+    await user.keyboard('{Meta>}k{/Meta}')
+
+    expect(await search()).toHaveFocus()
+  })
+
+  it('does not type / into search while typing in a column', async () => {
     const user = userEvent.setup()
     render(<App />)
 
     const input = await openQuickAdd(user)
-    await user.keyboard('{Meta>}k{/Meta}')
+    await user.keyboard('/')
 
     expect(input).toHaveFocus()
+    expect(input).toHaveValue('/')
     expect(await search()).not.toHaveFocus()
   })
 
