@@ -69,13 +69,18 @@ const NOT_TRASHED = { deletedAt: null } as const
 /** A Mongo ObjectId in hex. Anything else can't name a task, so it is simply not found. */
 const OBJECT_ID = /^[0-9a-f]{24}$/i
 
+/** Throws NOT_FOUND for an id that cannot name a task (see OBJECT_ID). */
+function requireTaskId(id: string): void {
+  if (!OBJECT_ID.test(id)) throw notFound()
+}
+
 export interface TaskServiceOptions {
   /** Most active (board) tasks one owner can hold. Defaults to ACTIVE_TASK_LIMIT (ADR-0005). */
   activeTaskLimit?: number
 }
 
 export function createTaskService(connection: Connection, options: TaskServiceOptions = {}): TaskService {
-  const Task = taskModel(connection)
+  const TaskModel = taskModel(connection)
   const activeTaskLimit = options.activeTaskLimit ?? ACTIVE_TASK_LIMIT
 
   /**
@@ -85,7 +90,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
    * acceptable for a single-owner personal app.
    */
   async function assertRoomOnBoard(ownerId: string): Promise<void> {
-    const active = await Task.countDocuments({ ownerId, ...VIEW_FILTER.board })
+    const active = await TaskModel.countDocuments({ ownerId, ...VIEW_FILTER.board })
     if (active >= activeTaskLimit) throw taskLimitReached(activeTaskLimit)
   }
 
@@ -104,7 +109,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
 
   /** Rank for a task placed at the top of a status column (lowest rank among board tasks). */
   async function rankAtTopOf(ownerId: string, status: Status, session?: ClientSession): Promise<string> {
-    const top = await Task.findOne({ ownerId, status, ...VIEW_FILTER.board })
+    const top = await TaskModel.findOne({ ownerId, status, ...VIEW_FILTER.board })
       .sort({ rank: 1 })
       .session(session ?? null)
       .lean<TaskRecord>()
@@ -117,7 +122,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
    * and goes at the top of To do with version 0, the same as a created task.
    */
   async function spawnOccurrence(ownerId: string, completed: RecurringTask, session: ClientSession): Promise<Task> {
-    const [record] = await Task.create(
+    const [record] = await TaskModel.create(
       [
         {
           ownerId,
@@ -138,10 +143,20 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     return toTask(record!.toObject())
   }
 
-  /** One owned task, or NOT_FOUND. Ownership is enforced here, never by the route. */
+  /** One owned task, trashed or not, or NOT_FOUND. Ownership is enforced here, never by the route. */
   async function loadOwned(ownerId: string, id: string): Promise<TaskRecord> {
-    if (!OBJECT_ID.test(id)) throw notFound()
-    const record = await Task.findOne({ _id: id, ownerId }).lean<TaskRecord>()
+    requireTaskId(id)
+    const record = await TaskModel.findOne({ _id: id, ownerId }).lean<TaskRecord>()
+    if (!record) throw notFound()
+    return record
+  }
+
+  /** One owned task outside the Trash, or NOT_FOUND. Ordinary edits, archive and trash all start here. */
+  async function findLive(ownerId: string, id: string, session?: ClientSession): Promise<TaskRecord> {
+    requireTaskId(id)
+    const record = await TaskModel.findOne({ _id: id, ownerId, ...NOT_TRASHED })
+      .session(session ?? null)
+      .lean<TaskRecord>()
     if (!record) throw notFound()
     return record
   }
@@ -157,7 +172,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     from: Record<string, unknown>,
     set: Record<string, unknown>,
   ): Promise<Task> {
-    const updated = await Task.findOneAndUpdate(
+    const updated = await TaskModel.findOneAndUpdate(
       { _id: id, ownerId, ...from },
       { $set: set, $inc: { version: 1 } },
       { returnDocument: 'after' },
@@ -168,7 +183,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
 
   /** Lists one view in board order (column, then rank, then id), the same order the client sorts by. */
   async function listView(ownerId: string, view: keyof typeof VIEW_FILTER): Promise<Task[]> {
-    const records = await Task.find({ ownerId, ...VIEW_FILTER[view] }).lean<TaskRecord[]>()
+    const records = await TaskModel.find({ ownerId, ...VIEW_FILTER[view] }).lean<TaskRecord[]>()
     return records.sort(boardOrder).map(toTask)
   }
 
@@ -187,7 +202,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
 
     async create(ownerId, draft) {
       await assertRoomOnBoard(ownerId)
-      const record = await Task.create({
+      const record = await TaskModel.create({
         ownerId,
         ...draft,
         rank: await rankAtTopOf(ownerId, draft.status),
@@ -197,12 +212,9 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     },
 
     async update(ownerId, id, patch) {
-      if (!OBJECT_ID.test(id)) throw notFound()
-
       return inTransaction(async (session) => {
         // A trashed task is not reachable by ordinary edits (only restore or permanent delete).
-        const current = await Task.findOne({ _id: id, ownerId, ...NOT_TRASHED }).session(session).lean<TaskRecord>()
-        if (!current) throw notFound()
+        const current = await findLive(ownerId, id, session)
 
         // Merge the changes into the stored draft, then check the whole result. Rules that span
         // fields (recurrence needs a due date) are therefore enforced on partial updates too.
@@ -217,14 +229,14 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
           next.status === current.status ? current.rank : await rankAtTopOf(ownerId, next.status, session)
 
         // Compare-and-set on the version the client read. Missing match plus existing task is a conflict.
-        const updated = await Task.findOneAndUpdate(
+        const updated = await TaskModel.findOneAndUpdate(
           { _id: id, ownerId, version, ...NOT_TRASHED },
           { $set: { ...next, rank }, $inc: { version: 1 } },
           { returnDocument: 'after', session },
         ).lean<TaskRecord>()
 
         if (!updated) {
-          const stillExists = await Task.exists({ _id: id, ownerId, ...NOT_TRASHED }).session(session)
+          const stillExists = await TaskModel.exists({ _id: id, ownerId, ...NOT_TRASHED }).session(session)
           throw stillExists ? conflict() : notFound()
         }
 
@@ -236,15 +248,13 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     },
 
     async archive(ownerId, id) {
-      const current = await loadOwned(ownerId, id)
-      if (current.deletedAt) throw notFound()
+      const current = await findLive(ownerId, id)
       if (current.archivedAt) return toTask(current) // already archived: nothing to change
       return transition(ownerId, id, { ...NOT_TRASHED, archivedAt: null }, { archivedAt: new Date() })
     },
 
     async unarchive(ownerId, id) {
-      const current = await loadOwned(ownerId, id)
-      if (current.deletedAt) throw notFound()
+      const current = await findLive(ownerId, id)
       if (!current.archivedAt) return toTask(current) // not archived: nothing to change
       await assertRoomOnBoard(ownerId)
       const rank = await rankAtTopOf(ownerId, current.status)
@@ -261,18 +271,18 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
       // the board half cleared (ADR-0003). The filter repeats `status: 'done'` so a task moved
       // out of Done after it was read is not archived by this request.
       return inTransaction(async (session) => {
-        const done = await Task.find({ ownerId, status: 'done', ...VIEW_FILTER.board })
+        const done = await TaskModel.find({ ownerId, status: 'done', ...VIEW_FILTER.board })
           .session(session)
           .lean<TaskRecord[]>()
         if (done.length === 0) return []
         const ids = done.map((record) => record._id)
 
-        await Task.updateMany(
+        await TaskModel.updateMany(
           { _id: { $in: ids }, ownerId, status: 'done', ...VIEW_FILTER.board },
           { $set: { archivedAt: new Date() }, $inc: { version: 1 } },
           { session },
         )
-        const archived = await Task.find({ _id: { $in: ids }, ownerId, ...VIEW_FILTER.archive })
+        const archived = await TaskModel.find({ _id: { $in: ids }, ownerId, ...VIEW_FILTER.archive })
           .session(session)
           .lean<TaskRecord[]>()
         return archived.sort(boardOrder).map(toTask)
@@ -280,8 +290,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     },
 
     async trash(ownerId, id) {
-      const current = await loadOwned(ownerId, id)
-      if (current.deletedAt) throw notFound()
+      await findLive(ownerId, id)
       return transition(ownerId, id, NOT_TRASHED, { deletedAt: new Date() })
     },
 
@@ -296,27 +305,27 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
     },
 
     async deleteForever(ownerId, id) {
-      if (!OBJECT_ID.test(id)) throw notFound()
-      const result = await Task.deleteOne({ _id: id, ownerId, deletedAt: { $ne: null } })
+      requireTaskId(id)
+      const result = await TaskModel.deleteOne({ _id: id, ownerId, deletedAt: { $ne: null } })
       if (result.deletedCount === 0) throw notFound()
     },
 
     // Only a task on the board can be moved. An archived or trashed task is not found there.
     async move(ownerId, taskId, move) {
-      if (!OBJECT_ID.test(taskId)) throw notFound('Task not found')
+      requireTaskId(taskId)
 
       return inTransaction(async (session) => {
-        const current = await Task.findOne({ _id: taskId, ownerId, ...VIEW_FILTER.board })
+        const current = await TaskModel.findOne({ _id: taskId, ownerId, ...VIEW_FILTER.board })
           .session(session)
           .lean<TaskRecord>()
-        if (!current) throw notFound('Task not found')
+        if (!current) throw notFound()
         if (current.version !== move.version) throw conflict(STALE_TASK_MESSAGE)
         if (move.prevId === taskId) throw selfNeighbour('prevId')
         if (move.nextId === taskId) throw selfNeighbour('nextId')
 
         // The target column without the moved task, in board order.
         const others = (
-          await Task.find({ ownerId, status: move.status, ...VIEW_FILTER.board, _id: { $ne: taskId } })
+          await TaskModel.find({ ownerId, status: move.status, ...VIEW_FILTER.board, _id: { $ne: taskId } })
             .session(session)
             .lean<TaskRecord[]>()
         )
@@ -328,15 +337,15 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
         const renumbered = hasRankTie(others) ? renumber(others) : null
         const column = renumbered ?? others
 
-        const prev = await findNeighbour(Task, ownerId, column, move.prevId, session)
-        const next = await findNeighbour(Task, ownerId, column, move.nextId, session)
+        const prev = await findNeighbour(TaskModel, ownerId, column, move.prevId, session)
+        const next = await findNeighbour(TaskModel, ownerId, column, move.nextId, session)
         // Both ends empty is only a valid placement into an empty column; otherwise the client is stale.
         if (!prev && !next && column.length > 0) throw conflict(STALE_BOARD_MESSAGE)
         // Neighbours must still be in board order (prev above next), or there is no slot between them.
         if (prev && next && prev.rank >= next.rank) throw conflict(STALE_BOARD_MESSAGE)
 
         if (renumbered) {
-          await Task.bulkWrite(
+          await TaskModel.bulkWrite(
             renumbered.map((slot) => ({
               updateOne: { filter: { _id: slot._id, ownerId }, update: { $set: { rank: slot.rank } } },
             })),
@@ -345,7 +354,7 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
         }
 
         const rank = rankBetween(prev?.rank ?? null, next?.rank ?? null)
-        const updated = await Task.findOneAndUpdate(
+        const updated = await TaskModel.findOneAndUpdate(
           { _id: taskId, ownerId, version: move.version, ...VIEW_FILTER.board },
           { $set: { status: move.status, rank }, $inc: { version: 1 } },
           { returnDocument: 'after', session },
@@ -353,8 +362,8 @@ export function createTaskService(connection: Connection, options: TaskServiceOp
 
         // The version check is atomic. Losing the race means the task changed (or went) since we read it.
         if (!updated) {
-          const stillExists = await Task.exists({ _id: taskId, ownerId }).session(session)
-          throw stillExists ? conflict(STALE_TASK_MESSAGE) : notFound('Task not found')
+          const stillExists = await TaskModel.exists({ _id: taskId, ownerId }).session(session)
+          throw stillExists ? conflict(STALE_TASK_MESSAGE) : notFound()
         }
 
         const spawned = completesRecurringTask(current, updated)
@@ -401,7 +410,7 @@ function renumber(sorted: Slot[]): Slot[] {
  * is not one of the owner's tasks (nothing to reveal), and 409 if it is, because the board moved.
  */
 async function findNeighbour(
-  Task: ReturnType<typeof taskModel>,
+  TaskModel: ReturnType<typeof taskModel>,
   ownerId: string,
   column: Slot[],
   id: string | null,
@@ -410,9 +419,9 @@ async function findNeighbour(
   if (id === null) return undefined
   const found = column.find((slot) => slot._id.toString() === id)
   if (found) return found
-  if (!OBJECT_ID.test(id)) throw notFound('Neighbour task not found')
-  const exists = await Task.exists({ _id: id, ownerId }).session(session)
-  if (!exists) throw notFound('Neighbour task not found')
+  requireTaskId(id)
+  const exists = await TaskModel.exists({ _id: id, ownerId }).session(session)
+  if (!exists) throw notFound()
   throw conflict(STALE_BOARD_MESSAGE)
 }
 
