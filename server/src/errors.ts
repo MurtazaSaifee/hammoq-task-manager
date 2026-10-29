@@ -20,7 +20,10 @@ export function notFound(message = 'Not found'): AppError {
   return new AppError(404, 'NOT_FOUND', message)
 }
 
-/** A version mismatch (ADR-0005): the task changed since the client read it. */
+/**
+ * The client's view is stale (ADR-0005): the task changed since it was read, or a neighbour it
+ * named is no longer where it was.
+ */
 export function conflict(
   message = 'This task was changed in another tab. Reload it to see the latest version.',
 ): AppError {

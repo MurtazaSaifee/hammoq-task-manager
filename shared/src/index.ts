@@ -12,10 +12,13 @@ export {
   TITLE_MAX_LENGTH,
   apiErrorBodySchema,
   checklistItemSchema,
+  compareBoardOrder,
   prioritySchema,
   recurrenceSchema,
   statusSchema,
   taskDraftSchema,
+  taskMoveResponseSchema,
+  taskMoveSchema,
   taskPatchSchema,
   taskResponseSchema,
   taskSchema,
@@ -27,16 +30,19 @@ export type {
   ChecklistItem,
   ErrorCode,
   ParsedTaskDraft,
+  ParsedTaskMove,
   ParsedTaskPatch,
   Priority,
   Recurrence,
   Status,
   Task,
   TaskDraft,
+  TaskMove,
+  TaskMoveResponse,
   TaskPatch,
 } from './task'
 export { normalizeTag } from './tag'
-export { rankAtTop } from './rank'
+export { rankAtTop, rankBetween, rankSequence } from './rank'
 export { DUE_TONES, dueLabel, toCalendarDate } from './dates'
 export type { DueLabel, DueTone } from './dates'
 export { DUE_FILTERS, EMPTY_FILTERS, hasActiveFilters, matchesFilters } from './filters'
