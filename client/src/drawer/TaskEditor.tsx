@@ -140,7 +140,7 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
           value={draft.title}
           onChange={(event) => set('title', event.target.value)}
           placeholder="Task title"
-          className="w-full bg-transparent text-[18px] font-semibold text-pc-ink outline-none placeholder:text-pc-faint"
+          className="w-full rounded-sm bg-transparent text-[18px] font-semibold text-pc-ink placeholder:text-pc-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pc-accent"
         />
 
         <textarea
@@ -150,7 +150,7 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
           value={draft.description}
           onChange={(event) => set('description', event.target.value)}
           placeholder="Notes"
-          className="w-full resize-y rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-2 text-[13px] text-pc-ink placeholder:text-pc-faint focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
+          className="w-full resize-y rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-2 text-[13px] text-pc-ink placeholder:text-pc-muted focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
         />
 
         <dl className="grid grid-cols-[72px_1fr] items-start gap-x-3 gap-y-3 text-[13px]">
@@ -275,7 +275,7 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
         <button
           type="submit"
           disabled={!canSave}
-          className="rounded-md bg-pc-ink px-3 py-1.5 text-[13px] font-medium text-pc-surface hover:opacity-90 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-pc-accent"
+          className="rounded-md bg-pc-accent px-3 py-1.5 text-[13px] font-medium text-pc-surface hover:opacity-90 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-pc-accent"
         >
           {isNew ? 'Create task' : 'Save changes'}
         </button>

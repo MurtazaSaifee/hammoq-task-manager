@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import type { Status, Task } from '@task-manager/shared'
+import { PlusIcon } from '../ui/icons'
 import { StatusGlyph } from '../ui/StatusGlyph'
 import { useTaskActions } from '../views/useTaskActions'
 import { EMPTY_COLUMN_TEXT, STATUS_LABEL } from './labels'
@@ -33,7 +34,7 @@ export function Column({ status, tasks, filtering, highlighted, today, onOpenTas
       ref={setNodeRef}
       aria-labelledby={headingId}
       data-drop-target={highlighted ? 'true' : undefined}
-      className={`flex min-h-48 flex-col rounded-lg border bg-pc-surface ${highlighted ? 'border-pc-accent' : 'border-pc-line'}`}
+      className={`group/col flex min-h-48 w-full shrink-0 snap-start flex-col rounded-lg border bg-pc-surface md:w-auto ${highlighted ? 'border-pc-accent' : 'border-pc-line'}`}
     >
       <header className="flex items-center gap-2 border-b border-pc-line px-3 py-2.5">
         <span aria-hidden="true">
@@ -43,7 +44,8 @@ export function Column({ status, tasks, filtering, highlighted, today, onOpenTas
           {label}
         </h2>
         <span className="text-[12px] tabular-nums text-pc-muted">{tasks.length}</span>
-        <div className="ml-auto flex items-center gap-1">
+        {/* Always visible on phones; on desktop they show on hover or focus within the column (ADR-0007). */}
+        <div className="ml-auto flex items-center gap-1 opacity-100 transition-opacity md:opacity-0 md:group-focus-within/col:opacity-100 md:group-hover/col:opacity-100">
           {/* Archive all covers every done task, so it is hidden while filters could hide some of them. */}
           {status === 'done' && !filtering && tasks.length > 0 && (
             <button
@@ -58,9 +60,9 @@ export function Column({ status, tasks, filtering, highlighted, today, onOpenTas
             type="button"
             aria-label={`Add task to ${label}`}
             onClick={() => setAdding(true)}
-            className="flex size-6 items-center justify-center rounded-md text-base leading-none text-pc-muted hover:bg-pc-canvas hover:text-pc-ink focus-visible:outline-2 focus-visible:outline-pc-accent"
+            className="flex size-6 items-center justify-center rounded-md text-pc-muted hover:bg-pc-canvas hover:text-pc-ink focus-visible:outline-2 focus-visible:outline-pc-accent"
           >
-            +
+            <PlusIcon />
           </button>
         </div>
       </header>

@@ -13,7 +13,7 @@ const FACE = 'flex w-full flex-col gap-1.5 rounded-md px-3 py-2 text-left'
 // ADR-0007: colour only where it means something. Overdue is danger red, due today is amber.
 const DUE_TONE_CLASS: Record<DueTone, string> = {
   overdue: 'font-medium text-pc-danger',
-  today: 'font-medium text-pc-doing',
+  today: 'font-medium text-pc-doing-ink',
   soon: '',
   later: '',
 }
@@ -97,12 +97,13 @@ export function TaskCard({ task, today, onOpen }: TaskCardProps) {
         {...attributes}
         {...listeners}
         onClick={() => onOpen(task.id)}
-        className={`${FACE} cursor-grab touch-none pr-14 focus-visible:outline-2 focus-visible:outline-pc-accent`}
+        className={`${FACE} cursor-grab touch-manipulation pr-14 focus-visible:outline-2 focus-visible:outline-pc-accent`}
       >
         <CardFace task={task} today={today} />
       </button>
 
-      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+      {/* Always shown on phones (no hover there); on desktop they appear on hover or focus, as ADR-0007 says. */}
+      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
         <button
           type="button"
           aria-label={`Archive ${task.title}`}

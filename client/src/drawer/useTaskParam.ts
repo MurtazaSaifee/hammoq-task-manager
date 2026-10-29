@@ -29,10 +29,9 @@ export function useTaskParam() {
     setTarget(next)
   }, [])
 
-  return {
-    target,
-    openTask: (id: string) => setParam(id),
-    openNew: () => setParam(NEW_TASK),
-    close: () => setParam(null),
-  }
+  const openTask = useCallback((id: string) => setParam(id), [setParam])
+  const openNew = useCallback(() => setParam(NEW_TASK), [setParam])
+  const close = useCallback(() => setParam(null), [setParam])
+
+  return { target, openTask, openNew, close }
 }
