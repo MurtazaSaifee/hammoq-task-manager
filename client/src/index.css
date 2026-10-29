@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+/* ADR-0007 "Precision" tokens. Light only. */
+@theme {
+  --color-pc-canvas: #f7f7f8;
+  --color-pc-surface: #ffffff;
+  --color-pc-line: #e6e6ea;
+  --color-pc-line-strong: #d3d4da;
+  --color-pc-ink: #23252b;
+  --color-pc-muted: #70737d;
+  --color-pc-faint: #a3a6af;
+  --color-pc-accent: #3355e0;
+  --color-pc-accent-soft: #ebeffd;
+  --color-pc-todo: #9aa0aa;
+  --color-pc-doing: #e0a100;
+  --color-pc-done: #2f9e5b;
+  --color-pc-danger: #d93b3b;
+
+  /* Geist is self-hosted via @fontsource-variable/geist (imported in main.tsx). No Google Fonts. */
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-pc-canvas text-pc-ink antialiased;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "@task-manager/infra",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Placeholder. The AWS CDK stack (S3, CloudFront, API Gateway, Lambda, WAF) lands in ticket 08."
+}

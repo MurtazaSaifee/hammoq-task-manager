@@ -1,0 +1,58 @@
+import {
+  apiErrorBodySchema,
+  taskResponseSchema,
+  tasksResponseSchema,
+  type Task,
+  type TaskDraft,
+} from '@task-manager/shared'
+
+export const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
+
+/** A failed request, with the ADR-0005 code and a message that is safe to show. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+/** The one place the client talks to the API. Every response is parsed with the shared schemas. */
+async function request(path: string, init?: { method: 'POST'; body: unknown }): Promise<unknown> {
+  const url = new URL(path, window.location.origin)
+  const res = await fetch(url, {
+    method: init?.method ?? 'GET',
+    headers: init ? { 'Content-Type': 'application/json' } : undefined,
+    body: init ? JSON.stringify(init.body) : undefined,
+    credentials: 'same-origin',
+  })
+  const body: unknown = await res.json().catch(() => undefined)
+
+  if (!res.ok) {
+    const parsed = apiErrorBodySchema.safeParse(body)
+    if (parsed.success) {
+      throw new ApiError(res.status, parsed.data.error.code, parsed.data.error.message, parsed.data.error.details)
+    }
+    throw new ApiError(res.status, 'INTERNAL', GENERIC_ERROR_MESSAGE)
+  }
+  return body
+}
+
+export async function fetchBoard(): Promise<Task[]> {
+  const body = await request('/api/tasks?view=board')
+  return tasksResponseSchema.parse(body).tasks
+}
+
+export async function createTask(draft: TaskDraft): Promise<Task> {
+  const body = await request('/api/tasks', { method: 'POST', body: draft })
+  return taskResponseSchema.parse(body).task
+}
+
+/** Message to show for any failed call. Network failures get the generic message. */
+export function errorMessage(error: unknown): string {
+  return error instanceof ApiError ? error.message : GENERIC_ERROR_MESSAGE
+}

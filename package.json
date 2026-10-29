@@ -1,0 +1,21 @@
+{
+  "name": "hammoq-task-manager",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Personal task manager: npm workspaces for shared contract, API server, React client and infrastructure.",
+  "workspaces": [
+    "shared",
+    "server",
+    "client",
+    "infra"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w server\" \"npm run dev -w client\"",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.6"
+  }
+}

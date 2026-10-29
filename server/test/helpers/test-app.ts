@@ -1,0 +1,53 @@
+import type { Express } from 'express'
+import mongoose from 'mongoose'
+import request from 'supertest'
+import { MongoMemoryReplSet } from 'mongodb-memory-server'
+import { createApp, type AppConfig } from '../../src/app'
+import { createTaskService, type TaskService } from '../../src/tasks/service'
+import { taskModel } from '../../src/tasks/model'
+
+/**
+ * API test seam: the real Express app wired to a real (in-memory) MongoDB replica set.
+ * Tests drive it only through HTTP, via Supertest. One harness per test file.
+ */
+export interface TestHarness {
+  app: Express
+  /** Removes every task, so each test starts from an empty database. */
+  reset(): Promise<void>
+  stop(): Promise<void>
+}
+
+export interface HarnessOptions {
+  /** Defaults to false so the Secure cookie flag is off over plain HTTP in tests. */
+  secureCookie?: boolean
+  /** Lets a test replace a collaborator, for example to simulate a database failure. */
+  wrapService?: (real: TaskService) => TaskService
+}
+
+export async function startTestHarness(options: HarnessOptions = {}): Promise<TestHarness> {
+  const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } })
+  const connection = await mongoose.createConnection(replSet.getUri()).asPromise()
+  const real = createTaskService(connection)
+  const tasks = options.wrapService ? options.wrapService(real) : real
+  const config: AppConfig = {
+    secureCookie: options.secureCookie ?? false,
+    tasks,
+  }
+  const app = createApp(config)
+
+  return {
+    app,
+    async reset() {
+      await taskModel(connection).deleteMany({})
+    },
+    async stop() {
+      await connection.close()
+      await replSet.stop()
+    },
+  }
+}
+
+/** A separate browser: Supertest agents keep their own cookie jar, so each agent is one owner. */
+export function browserFor(app: Express) {
+  return request.agent(app)
+}
