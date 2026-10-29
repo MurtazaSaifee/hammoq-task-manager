@@ -13,7 +13,7 @@ const column = (name: 'To do' | 'In progress' | 'Done') => screen.findByRole('re
 const titlesIn = (region: HTMLElement) =>
   within(region)
     .queryAllByRole('listitem')
-    .map((item) => item.querySelector('[data-task-title]')?.textContent ?? item.textContent)
+    .map((item) => item.querySelector('[data-task-title]')?.textContent ?? item.textContent?.trim())
 
 const nav = () => screen.findByRole('navigation', { name: 'Views' })
 
@@ -41,7 +41,7 @@ describe('archive and undo', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Archive Write report' }))
     expect(await within(await column('Done')).findByText(/nothing finished yet/i)).toBeInTheDocument()
-    expect(await screen.findByRole('status')).toHaveTextContent(/archived/i)
+    expect(await screen.findByText(/archived "write report"/i)).toBeInTheDocument()
 
     await undo(user)
     expect(await within(await column('Done')).findByText('Write report')).toBeInTheDocument()
@@ -117,7 +117,7 @@ describe('delete and restore', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Delete Scrap idea' }))
     expect(await within(await column('To do')).findByText(/nothing to do yet/i)).toBeInTheDocument()
-    expect(await screen.findByRole('status')).toHaveTextContent(/deleted/i)
+    expect(await screen.findByText(/deleted "scrap idea"/i)).toBeInTheDocument()
 
     await undo(user)
     expect(await within(await column('To do')).findByText('Scrap idea')).toBeInTheDocument()

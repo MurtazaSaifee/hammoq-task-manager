@@ -1,21 +1,26 @@
-import type { Connection } from 'mongoose'
+import type { Connection, Types } from 'mongoose'
 import {
   STATUSES,
+  compareBoardOrder,
   rankAtTop,
+  rankBetween,
+  rankSequence,
   taskDraftSchema,
   taskToDraft,
   type ParsedTaskDraft,
+  type ParsedTaskMove,
   type ParsedTaskPatch,
   type Status,
   type Task,
+  type TaskMoveResponse,
 } from '@task-manager/shared'
 import { conflict, notFound, validationError } from '../errors'
 import { taskModel, type TaskRecord } from './model'
 
 /**
  * The task service owns every persistence rule: owner scoping, views, board order, ranking,
- * versions and the archive/trash lifecycle. Routes call it; nothing else touches the Task model.
- * Later tickets add moves, recurrence and the active-task cap here.
+ * versions, the archive/trash lifecycle and moves. Routes call it; nothing else touches the Task
+ * model. Later tickets add recurrence and the active-task cap here.
  */
 export interface TaskService {
   listBoard(ownerId: string): Promise<Task[]>
@@ -32,6 +37,16 @@ export interface TaskService {
   restore(ownerId: string, id: string): Promise<Task>
   /** Removes a task for good. Only a task in the Trash can be deleted this way. */
   deleteForever(ownerId: string, id: string): Promise<void>
+  move(ownerId: string, taskId: string, move: ParsedTaskMove): Promise<TaskMoveResponse>
+}
+
+const STALE_TASK_MESSAGE = 'This task was changed somewhere else. Reload to see the latest version.'
+const STALE_BOARD_MESSAGE = 'The board changed while you were moving this task. Reload and try again.'
+
+/** A task in a column, reduced to what placing another task needs. */
+interface Slot {
+  _id: Types.ObjectId
+  rank: string
 }
 
 /** Which tasks each view shows (ADR-0004). Missing fields count as null, so old documents match. */
@@ -204,7 +219,103 @@ export function createTaskService(connection: Connection): TaskService {
       const result = await Task.deleteOne({ _id: id, ownerId, deletedAt: { $ne: null } })
       if (result.deletedCount === 0) throw notFound()
     },
+
+    // Only a task on the board can be moved. An archived or trashed task is not found there.
+    async move(ownerId, taskId, move) {
+      if (!OBJECT_ID.test(taskId)) throw notFound('Task not found')
+      const current = await Task.findOne({ _id: taskId, ownerId, ...VIEW_FILTER.board }).lean<TaskRecord>()
+      if (!current) throw notFound('Task not found')
+      if (current.version !== move.version) throw conflict(STALE_TASK_MESSAGE)
+      if (move.prevId === taskId) throw selfNeighbour('prevId')
+      if (move.nextId === taskId) throw selfNeighbour('nextId')
+
+      // The target column without the moved task, in board order.
+      const others = (
+        await Task.find({ ownerId, status: move.status, ...VIEW_FILTER.board, _id: { $ne: taskId } }).lean<TaskRecord[]>()
+      )
+        .sort(boardOrder)
+        .map(toSlot)
+
+      // Two racing creates can leave equal ranks. No key sorts strictly between equal keys, so
+      // renumber the column first. Order is kept; only the rank strings change.
+      const renumbered = hasRankTie(others) ? renumber(others) : null
+      const column = renumbered ?? others
+
+      const prev = await findNeighbour(Task, ownerId, column, move.prevId)
+      const next = await findNeighbour(Task, ownerId, column, move.nextId)
+      // Both ends empty is only a valid placement into an empty column; otherwise the client is stale.
+      if (!prev && !next && column.length > 0) throw conflict(STALE_BOARD_MESSAGE)
+      // Neighbours must still be in board order (prev above next), or there is no slot between them.
+      if (prev && next && prev.rank >= next.rank) throw conflict(STALE_BOARD_MESSAGE)
+
+      if (renumbered) {
+        await Task.bulkWrite(
+          renumbered.map((slot) => ({
+            updateOne: { filter: { _id: slot._id, ownerId }, update: { $set: { rank: slot.rank } } },
+          })),
+        )
+      }
+
+      const rank = rankBetween(prev?.rank ?? null, next?.rank ?? null)
+      const updated = await Task.findOneAndUpdate(
+        { _id: taskId, ownerId, version: move.version, ...VIEW_FILTER.board },
+        { $set: { status: move.status, rank }, $inc: { version: 1 } },
+        { returnDocument: 'after' },
+      ).lean<TaskRecord>()
+
+      // The version check is atomic. Losing the race means the task changed (or went) since we read it.
+      if (!updated) {
+        const stillExists = await Task.exists({ _id: taskId, ownerId })
+        throw stillExists ? conflict(STALE_TASK_MESSAGE) : notFound('Task not found')
+      }
+      return { task: toTask(updated) }
+    },
   }
+}
+
+/** Board order is defined once in shared, so the client sorts exactly as the server does. */
+function boardOrder(a: TaskRecord, b: TaskRecord): number {
+  return compareBoardOrder(
+    { status: a.status, rank: a.rank, id: a._id.toString() },
+    { status: b.status, rank: b.rank, id: b._id.toString() },
+  )
+}
+
+function toSlot(record: TaskRecord): Slot {
+  return { _id: record._id, rank: record.rank }
+}
+
+/** Sorted by rank then id, so tied ranks are adjacent. One adjacent pair is enough to spot a tie. */
+function hasRankTie(sorted: Slot[]): boolean {
+  return sorted.some((slot, i) => i > 0 && sorted[i - 1]!.rank === slot.rank)
+}
+
+function renumber(sorted: Slot[]): Slot[] {
+  const ranks = rankSequence(sorted.length)
+  return sorted.map((slot, i) => ({ _id: slot._id, rank: ranks[i]! }))
+}
+
+/**
+ * Resolves a neighbour id inside the target column. An id that is not in the column is 404 if it
+ * is not one of the owner's tasks (nothing to reveal), and 409 if it is, because the board moved.
+ */
+async function findNeighbour(
+  Task: ReturnType<typeof taskModel>,
+  ownerId: string,
+  column: Slot[],
+  id: string | null,
+): Promise<Slot | undefined> {
+  if (id === null) return undefined
+  const found = column.find((slot) => slot._id.toString() === id)
+  if (found) return found
+  if (!OBJECT_ID.test(id)) throw notFound('Neighbour task not found')
+  const exists = await Task.exists({ _id: id, ownerId })
+  if (!exists) throw notFound('Neighbour task not found')
+  throw conflict(STALE_BOARD_MESSAGE)
+}
+
+function selfNeighbour(path: 'prevId' | 'nextId') {
+  return validationError([{ path: [path], message: 'A task cannot be placed next to itself' }])
 }
 
 function compareRanks(a: string, b: string): number {

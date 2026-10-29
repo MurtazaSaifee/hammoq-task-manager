@@ -50,7 +50,12 @@ ADR-0004 fixed the behaviour: Kanban board, Archive and Trash views, client-side
 
 - **Production self-hosts Geist** (`@fontsource-variable/geist`) instead of loading Google Fonts. That keeps the Content-Security-Policy from ADR-0006 to `'self'`, with no third-party requests.
 - The prototype's `@theme` block and the `StatusGlyph` / `PriorityBars` SVGs can be copied as-is. Everything else gets rewritten properly; prototype code isn't promoted.
-- **Still open:** the wording and boundaries of `dueLabel()` (when "soon" starts, how overdue reads). The prototype has a placeholder; the decision becomes a tested function in `shared/`.
+- **Due labels (decided, ticket 06):** `dueLabel(dueDate, today)` in `shared/` returns `{ text, tone }`.
+  - Overdue: "Yesterday" for one day late, then "N days overdue" (tone `overdue`, danger red).
+  - Today: "Today" (tone `today`, amber).
+  - Soon, 1 to 6 days ahead: "Tomorrow" for one day, then a short weekday such as "Fri" (tone `soon`).
+  - Later, 7 or more days ahead: "Nov 12", or "Nov 12, 2027" in another year (tone `later`).
+  - The table tests in `shared/src/dates.test.ts` pin the boundaries and the month and year rollovers.
 
 ## Pushback recorded
 

@@ -156,6 +156,25 @@ export const taskSchema = z.object({
 })
 export type Task = z.infer<typeof taskSchema>
 
+/**
+ * Board order: column (To do, In progress, Done), then rank, then id. Plain string comparison on
+ * rank. The id breaks ties, so a board with racing creates still has one stable order.
+ */
+export function compareBoardOrder(
+  a: { status: Status; rank: string; id: string },
+  b: { status: Status; rank: string; id: string },
+): number {
+  return (
+    STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) ||
+    compareStrings(a.rank, b.rank) ||
+    compareStrings(a.id, b.id)
+  )
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 /** The editable part of a task, in the shape a draft or patch takes. */
 export function taskToDraft(task: Task): ParsedTaskDraft {
   return {
@@ -172,6 +191,27 @@ export function taskToDraft(task: Task): ParsedTaskDraft {
 
 export const tasksResponseSchema = z.object({ tasks: z.array(taskSchema) })
 export const taskResponseSchema = z.object({ task: taskSchema })
+
+/**
+ * What a client sends to move a task: the version it last saw, the target column, and the tasks
+ * that will sit either side of it (null at the top or bottom). Strict, like taskDraftSchema:
+ * clients never send a rank, the server computes it from the neighbours.
+ */
+export const taskMoveSchema = z.strictObject({
+  version: z.number().int().nonnegative(),
+  status: statusSchema,
+  prevId: z.string().min(1).nullable(),
+  nextId: z.string().min(1).nullable(),
+})
+export type TaskMove = z.input<typeof taskMoveSchema>
+export type ParsedTaskMove = z.output<typeof taskMoveSchema>
+
+/** `spawned` is set only when the move created a recurring occurrence (ticket 04). */
+export const taskMoveResponseSchema = z.object({
+  task: taskSchema,
+  spawned: taskSchema.optional(),
+})
+export type TaskMoveResponse = z.infer<typeof taskMoveResponseSchema>
 
 /** ADR-0005 error contract. */
 export const ERROR_CODES = [

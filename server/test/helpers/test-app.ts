@@ -14,6 +14,11 @@ export interface TestHarness {
   app: Express
   /** Removes every task, so each test starts from an empty database. */
   reset(): Promise<void>
+  /**
+   * Sets a task's rank directly. Racing creates can leave two tasks with the same rank, which the
+   * API cannot produce on demand, so tie tests arrange it here and assert through HTTP.
+   */
+  setRank(taskId: string, rank: string): Promise<void>
   stop(): Promise<void>
 }
 
@@ -39,6 +44,9 @@ export async function startTestHarness(options: HarnessOptions = {}): Promise<Te
     app,
     async reset() {
       await taskModel(connection).deleteMany({})
+    },
+    async setRank(taskId, rank) {
+      await taskModel(connection).updateOne({ _id: taskId }, { $set: { rank } })
     },
     async stop() {
       await connection.close()

@@ -1,9 +1,12 @@
 import {
   apiErrorBodySchema,
+  taskMoveResponseSchema,
   taskResponseSchema,
   tasksResponseSchema,
   type Task,
   type TaskDraft,
+  type TaskMove,
+  type TaskMoveResponse,
   type TaskPatch,
   type TaskView,
 } from '@task-manager/shared'
@@ -61,6 +64,11 @@ export async function fetchBoard(): Promise<Task[]> {
 export async function createTask(draft: TaskDraft): Promise<Task> {
   const body = await request('/api/tasks', { method: 'POST', body: draft })
   return taskResponseSchema.parse(body).task
+}
+
+export async function moveTask(taskId: string, move: TaskMove): Promise<TaskMoveResponse> {
+  const body = await request(`/api/tasks/${encodeURIComponent(taskId)}/move`, { method: 'POST', body: move })
+  return taskMoveResponseSchema.parse(body)
 }
 
 /** Saves a task. `patch.version` is the version this client read; a stale one gets a CONFLICT. */

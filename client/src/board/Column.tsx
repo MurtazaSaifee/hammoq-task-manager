@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useDroppable } from '@dnd-kit/core'
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import type { Status, Task } from '@task-manager/shared'
 import { StatusGlyph } from '../ui/StatusGlyph'
 import { useTaskActions } from '../views/useTaskActions'
@@ -8,20 +10,30 @@ import { TaskCard } from './TaskCard'
 
 interface ColumnProps {
   status: Status
+  /** The tasks visible in this column, after filters. */
   tasks: Task[]
+  /** True when filters are active, so an empty column says why it is empty. */
+  filtering: boolean
+  /** True while a dragged card is over this column. */
+  highlighted: boolean
+  today: string
   onOpenTask: (id: string) => void
 }
 
-export function Column({ status, tasks, onOpenTask }: ColumnProps) {
+export function Column({ status, tasks, filtering, highlighted, today, onOpenTask }: ColumnProps) {
   const label = STATUS_LABEL[status]
   const headingId = `column-${status}`
   const [adding, setAdding] = useState(false)
   const actions = useTaskActions()
+  // The column itself is a drop target, so a card can be dropped on an empty column or below the last card.
+  const { setNodeRef } = useDroppable({ id: status })
 
   return (
     <section
+      ref={setNodeRef}
       aria-labelledby={headingId}
-      className="flex min-h-48 flex-col rounded-lg border border-pc-line bg-pc-surface"
+      data-drop-target={highlighted ? 'true' : undefined}
+      className={`flex min-h-48 flex-col rounded-lg border bg-pc-surface ${highlighted ? 'border-pc-accent' : 'border-pc-line'}`}
     >
       <header className="flex items-center gap-2 border-b border-pc-line px-3 py-2.5">
         <span aria-hidden="true">
@@ -32,7 +44,8 @@ export function Column({ status, tasks, onOpenTask }: ColumnProps) {
         </h2>
         <span className="text-[12px] tabular-nums text-pc-muted">{tasks.length}</span>
         <div className="ml-auto flex items-center gap-1">
-          {status === 'done' && tasks.length > 0 && (
+          {/* Archive all covers every done task, so it is hidden while filters could hide some of them. */}
+          {status === 'done' && !filtering && tasks.length > 0 && (
             <button
               type="button"
               onClick={() => void actions.archiveDone()}
@@ -54,15 +67,19 @@ export function Column({ status, tasks, onOpenTask }: ColumnProps) {
 
       {adding && <QuickAdd status={status} onClose={() => setAdding(false)} />}
 
-      {tasks.length === 0 ? (
-        <p className="px-3 py-6 text-[13px] text-pc-muted">{EMPTY_COLUMN_TEXT[status]}</p>
-      ) : (
-        <ul className="flex flex-col gap-2 p-2">
-          {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} onOpen={onOpenTask} />
-          ))}
-        </ul>
-      )}
+      <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+        {tasks.length === 0 ? (
+          <p className="px-3 py-6 text-[13px] text-pc-muted">
+            {filtering ? 'No tasks match these filters' : EMPTY_COLUMN_TEXT[status]}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2 p-2">
+            {tasks.map((task) => (
+              <TaskCard key={task.id} task={task} today={today} onOpen={onOpenTask} />
+            ))}
+          </ul>
+        )}
+      </SortableContext>
     </section>
   )
 }
