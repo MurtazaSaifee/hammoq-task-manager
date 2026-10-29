@@ -3,8 +3,11 @@ export {
   STATUSES,
   TITLE_MAX_LENGTH,
   apiErrorBodySchema,
+  compareBoardOrder,
   statusSchema,
   taskDraftSchema,
+  taskMoveResponseSchema,
+  taskMoveSchema,
   taskResponseSchema,
   taskSchema,
   tasksResponseSchema,
@@ -13,8 +16,11 @@ export type {
   ApiErrorBody,
   ErrorCode,
   ParsedTaskDraft,
+  ParsedTaskMove,
   Status,
   Task,
   TaskDraft,
+  TaskMove,
+  TaskMoveResponse,
 } from './task'
-export { rankAtTop } from './rank'
+export { rankAtTop, rankBetween, rankSequence } from './rank'
