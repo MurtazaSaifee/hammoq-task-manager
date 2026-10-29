@@ -43,12 +43,10 @@ export function ViewNav({ view, counts, onChange, onNew }: ViewNavProps) {
             <span className={`flex size-8 items-center justify-center rounded-md ${active ? 'bg-pc-accent-soft' : ''}`}>
               <Icon />
             </span>
-            <span>{label}</span>
-            {count !== undefined && (
-              <span aria-hidden="true" className="absolute right-3 top-1 text-[12px] tabular-nums text-pc-muted md:right-2 md:top-1.5">
-                {count}
-              </span>
-            )}
+            <span>
+              {label}
+              {count !== undefined && <span className="ml-1 tabular-nums text-pc-muted">{count}</span>}
+            </span>
           </button>
         )
       })}
