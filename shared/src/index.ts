@@ -23,6 +23,7 @@ export {
   taskResponseSchema,
   taskSchema,
   taskToDraft,
+  taskUpdateResponseSchema,
   tasksResponseSchema,
 } from './task'
 export type {
@@ -40,10 +41,12 @@ export type {
   TaskMove,
   TaskMoveResponse,
   TaskPatch,
+  TaskUpdateResponse,
 } from './task'
 export { normalizeTag } from './tag'
 export { rankAtTop, rankBetween, rankSequence } from './rank'
 export { DUE_TONES, dueLabel, toCalendarDate } from './dates'
+export { nextDueDate } from './recurrence'
 export type { DueLabel, DueTone } from './dates'
 export { DUE_FILTERS, EMPTY_FILTERS, hasActiveFilters, matchesFilters } from './filters'
 export type { DueFilter, FilterableTask, TaskFilters } from './filters'
