@@ -5,7 +5,7 @@
 
 ## Decision
 
-**Board:** a Kanban board with To do / In progress / Done columns and drag-and-drop between and within columns. A move is a single-document `PATCH /tasks/:id { status, rank }`. The layout will be explored with `/prototype` before it's built.
+**Board:** a Kanban board with To do / In progress / Done columns and drag-and-drop between and within columns. A move updates one document: `POST /tasks/:id/move { version, status, prevId, nextId }`. The **server** generates the rank from the neighbours' ranks, so clients never send rank strings. The client computes a provisional rank only for its optimistic update. (Refined while writing the spec. The prototype computed ranks on the client.) The layout will be explored with `/prototype` before it's built.
 
 **Views:** each view is one query condition.
 - Board: `archivedAt = null AND deletedAt = null`
