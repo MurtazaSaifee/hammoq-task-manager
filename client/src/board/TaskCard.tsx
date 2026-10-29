@@ -2,6 +2,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { dueLabel, type DueTone, type Task } from '@task-manager/shared'
 import { PriorityBars } from '../ui/PriorityBars'
+import { StatusGlyph } from '../ui/StatusGlyph'
 import { RepeatIcon } from '../ui/RepeatIcon'
 import { ArchiveIcon, TrashIcon } from '../ui/icons'
 import { useTaskActions } from '../views/useTaskActions'
@@ -26,6 +27,11 @@ function CardFace({ task, today }: { task: Task; today: string }) {
   return (
     <>
       <span className="flex items-start gap-2">
+        {task.status === 'done' && (
+          <span aria-hidden="true" className="mt-0.5">
+            <StatusGlyph status="done" size={12} />
+          </span>
+        )}
         {/* The title comes first in the DOM so it leads the card's accessible name; CSS puts the bars first. */}
         <span className="min-w-0 break-words">{task.title}</span>{' '}
         <span className="order-first">

@@ -33,6 +33,23 @@ describe('add-task buttons', () => {
   })
 })
 
+describe('card status glyph', () => {
+  it('shows the Done glyph on a done card and none on a to-do card, without changing the card name', async () => {
+    fakeApi.seed([
+      { title: 'Shipped', status: 'done' },
+      { title: 'Pending', status: 'todo' },
+    ])
+    render(<App />)
+
+    const done = await screen.findByRole('button', { name: /^Shipped/ })
+    const todo = await screen.findByRole('button', { name: /^Pending/ })
+
+    expect(done.querySelector('svg[aria-label="Done"]')).not.toBeNull()
+    expect(todo.querySelector('svg[aria-label="Done"]')).toBeNull()
+    expect(done).toHaveAccessibleName('Shipped Medium priority')
+  })
+})
+
 describe('empty board', () => {
   it('shows three columns with counts of zero and a helpful empty state', async () => {
     render(<App />)
