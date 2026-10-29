@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import type { Task } from '@task-manager/shared'
 import { BOARD_QUERY_KEY, useBoard } from '../board/useBoard'
 import { useTaskActions } from '../views/useTaskActions'
 import { TaskEditor } from './TaskEditor'
@@ -23,7 +24,16 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   const actions = useTaskActions()
   const isNew = target === NEW_TASK
 
-  const knownTags = [...new Set((board.data ?? []).flatMap((task) => task.tags))].sort()
+  // Every tag on a task the app has loaded (board, archive or trash), so a tag used only on a filed or
+  // trashed task still comes up as a suggestion.
+  const knownTags = [
+    ...new Set(
+      queryClient
+        .getQueriesData<Task[]>({ queryKey: ['tasks'] })
+        .flatMap(([, tasks]) => tasks ?? [])
+        .flatMap((task) => task.tags),
+    ),
+  ].sort()
 
   // Escape closes the drawer wherever focus is, including the fields inside it (ticket 09).
   useEffect(() => {

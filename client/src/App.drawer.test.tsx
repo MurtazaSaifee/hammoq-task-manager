@@ -215,6 +215,31 @@ describe('tags (ADR-0003)', () => {
   })
 })
 
+describe('tag suggestions across views', () => {
+  it('suggests tags from archived and trashed tasks the user has already opened', async () => {
+    fakeApi.seed([
+      { title: 'Live', status: 'todo', tags: ['work'] },
+      { title: 'Filed', status: 'done', tags: ['legacy'], archivedAt: '2026-10-01T09:00:00.000Z' },
+      { title: 'Binned', status: 'todo', tags: ['old'], deletedAt: '2026-10-01T09:00:00.000Z' },
+    ])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /^Archive(, \d+)?$/ }))
+    await screen.findByRole('list', { name: 'Archived tasks' })
+    await user.click(await screen.findByRole('button', { name: /^Trash(, \d+)?$/ }))
+    await screen.findByRole('list', { name: 'Trashed tasks' })
+    await user.click(await screen.findByRole('button', { name: /^Board(, \d+)?$/ }))
+
+    await user.click(await screen.findByRole('button', { name: 'New task' }))
+    const dialog = await drawer('New task')
+    const group = within(dialog).getByRole('group', { name: 'Suggested tags' })
+    expect(within(group).getByRole('button', { name: 'legacy' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'old' })).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'work' })).toBeInTheDocument()
+  })
+})
+
 describe('due date (ADR-0003)', () => {
   it('Clear removes the due date', async () => {
     fakeApi.seed([{ title: 'Dated', status: 'todo', dueDate: '2026-11-02' }])
