@@ -9,6 +9,7 @@ import {
   taskMoveSchema,
   taskPatchSchema,
   taskToDraft,
+  taskViewSchema,
   type Status,
   type Task,
 } from '@task-manager/shared'
@@ -16,13 +17,14 @@ import {
 /**
  * In-memory fake of the API contract, served by Mock Service Worker in client tests.
  *
- * It follows docs/adr/0005 and the shared schemas: it validates drafts and patches with the
- * shared schemas, ranks new tasks at the top of their column, enforces the version check on PATCH
- * and on move (409), applies moves with taskMoveSchema (neighbours must be in the target column),
- * and returns the board in column order then rank. Later tickets extend it (archive, trash).
+ * It follows docs/adr/0004 and 0005 and the shared schemas: it validates drafts, patches and moves with
+ * the shared schemas, ranks tasks at the top of their column among board tasks, enforces the version
+ * check on PATCH and move (409), refuses ordinary edits to a trashed task (404), and implements the
+ * Archive and Trash lifecycle with the same rules as the server (tickets 03 and 05).
  *
  * Usage in a test:
  *   fakeApi.seed([{ title: 'Ship it', status: 'in_progress', tags: ['work'] }])
+ *   fakeApi.seed([{ title: 'Old', status: 'done', archivedAt: '2026-10-01T09:00:00.000Z' }])
  *   fakeApi.changeElsewhere(id, { title: 'Edited in another tab' })   // bumps the version
  *   fakeApi.move(id, body)                                              // the move contract, for a handler to reuse
  *   mswServer.use(http.post('/api/tasks', () => ...))                   // one-off failures
@@ -35,11 +37,23 @@ type FakeResponse = { status: number; body: Record<string, unknown> }
 const compareRanks = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const byBoardOrder = (a: Task, b: Task) => compareBoardOrder(a, b)
 
+/** Which tasks each view shows (ADR-0004). */
+const IN_VIEW = {
+  board: (t: Task) => t.archivedAt === null && t.deletedAt === null,
+  archive: (t: Task) => t.archivedAt !== null && t.deletedAt === null,
+  trash: (t: Task) => t.deletedAt !== null,
+} as const
+
+const onBoard = IN_VIEW.board
+const notTrashed = (t: Task) => t.deletedAt === null
+
 function fakeError(status: number, code: string, message: string, details?: unknown): FakeResponse {
   return { status, body: { error: { code, message, ...(details ? { details } : {}) } } }
 }
 
 const reply = (res: FakeResponse) => HttpResponse.json(res.body, { status: res.status })
+
+const notFound = () => reply(fakeError(404, 'NOT_FOUND', 'Not found'))
 
 const validationDetails = (issues: { path: PropertyKey[]; message: string }[]) =>
   issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message }))
@@ -51,7 +65,7 @@ export function createFakeApi() {
   /** Rank for a task placed at the top of a column, ignoring one task (the one being moved). */
   function rankAtColumnTop(status: Status, exceptId?: string): string {
     const top = stored
-      .filter((t) => t.status === status && t.id !== exceptId)
+      .filter((t) => t.status === status && onBoard(t) && t.id !== exceptId)
       .sort((a, b) => compareRanks(a.rank, b.rank))[0]
     return rankAtTop(top?.rank ?? null)
   }
@@ -96,19 +110,36 @@ export function createFakeApi() {
     })
   }
 
+  /** Stores a change to one task and bumps its version, as the server does on every write. */
+  function save(id: string, changes: Partial<Task>): Task {
+    const index = stored.findIndex((t) => t.id === id)
+    const current = stored[index]!
+    const next: Task = {
+      ...current,
+      ...changes,
+      version: current.version + 1,
+      updatedAt: new Date().toISOString(),
+    }
+    stored[index] = next
+    return next
+  }
+
+  const find = (id: string) => stored.find((t) => t.id === id)
+
   /** The server's move contract: stale versions are 409, neighbours must be in the target column. */
   function move(id: string, body: unknown): FakeResponse {
     const parsed = taskMoveSchema.safeParse(body)
     if (!parsed.success) return fakeError(400, 'VALIDATION_ERROR', 'Some fields are invalid')
+    // Only a task on the board can be moved; archived or trashed tasks are not found there.
     const task = stored.find((t) => t.id === id)
-    if (!task) return fakeError(404, 'NOT_FOUND', 'Task not found')
+    if (!task || !onBoard(task)) return fakeError(404, 'NOT_FOUND', 'Task not found')
 
     const move = parsed.data
     if (task.version !== move.version) {
       return fakeError(409, 'CONFLICT', 'This task was changed somewhere else. Reload to see the latest version.')
     }
     const column = stored
-      .filter((t) => t.status === move.status && t.id !== id)
+      .filter((t) => t.status === move.status && t.id !== id && onBoard(t))
       .sort(byBoardOrder)
     const prev = move.prevId === null ? undefined : column.find((t) => t.id === move.prevId)
     const next = move.nextId === null ? undefined : column.find((t) => t.id === move.nextId)
@@ -127,9 +158,9 @@ export function createFakeApi() {
 
   const handlers = [
     http.get('/api/tasks', ({ request }) => {
-      const view = new URL(request.url).searchParams.get('view') ?? 'board'
-      if (view !== 'board') return reply(fakeError(400, 'VALIDATION_ERROR', 'Unknown view'))
-      return HttpResponse.json({ tasks: [...stored].sort(byBoardOrder) })
+      const view = taskViewSchema.safeParse(new URL(request.url).searchParams.get('view') ?? 'board')
+      if (!view.success) return reply(fakeError(400, 'VALIDATION_ERROR', 'Unknown view'))
+      return HttpResponse.json({ tasks: stored.filter(IN_VIEW[view.data]).sort(byBoardOrder) })
     }),
 
     http.post('/api/tasks', async ({ request }) => {
@@ -156,10 +187,9 @@ export function createFakeApi() {
           fakeError(400, 'VALIDATION_ERROR', 'Some fields are invalid', validationDetails(patch.error.issues)),
         )
       }
-      const index = stored.findIndex((t) => t.id === String(params.id))
-      if (index === -1) return reply(fakeError(404, 'NOT_FOUND', 'Not found'))
+      const current = find(String(params.id))
+      if (!current || !notTrashed(current)) return notFound()
 
-      const current = stored[index]!
       const { version, ...changes } = patch.data
       const merged = taskDraftSchema.safeParse({ ...taskToDraft(current), ...changes })
       if (!merged.success) {
@@ -174,16 +204,54 @@ export function createFakeApi() {
       }
 
       const next = merged.data
-      const updated: Task = {
-        ...current,
+      const updated = save(current.id, {
         ...next,
         rank: next.status === current.status ? current.rank : rankAtColumnTop(next.status, current.id),
-        version: current.version + 1,
-        updatedAt: new Date().toISOString(),
-      }
-      stored[index] = updated
+      })
       const spawned = spawnFor(current, updated)
       return HttpResponse.json({ task: updated, ...(spawned ? { spawned } : {}) })
+    }),
+
+    http.post('/api/tasks/archive-done', () => {
+      const done = stored.filter((t) => t.status === 'done' && onBoard(t)).sort(byBoardOrder)
+      const archived = done.map((t) => save(t.id, { archivedAt: new Date().toISOString() }))
+      return HttpResponse.json({ tasks: archived })
+    }),
+
+    http.post('/api/tasks/:id/archive', ({ params }) => {
+      const current = find(String(params.id))
+      if (!current || !notTrashed(current)) return notFound()
+      // Archiving an archived task changes nothing, so the version does not move.
+      if (current.archivedAt) return HttpResponse.json({ task: current })
+      return HttpResponse.json({ task: save(current.id, { archivedAt: new Date().toISOString() }) })
+    }),
+
+    http.post('/api/tasks/:id/unarchive', ({ params }) => {
+      const current = find(String(params.id))
+      if (!current || !notTrashed(current)) return notFound()
+      if (!current.archivedAt) return HttpResponse.json({ task: current })
+      const rank = rankAtColumnTop(current.status, current.id)
+      return HttpResponse.json({ task: save(current.id, { archivedAt: null, rank }) })
+    }),
+
+    http.delete('/api/tasks/:id', ({ params }) => {
+      const current = find(String(params.id))
+      if (!current || !notTrashed(current)) return notFound()
+      return HttpResponse.json({ task: save(current.id, { deletedAt: new Date().toISOString() }) })
+    }),
+
+    http.post('/api/tasks/:id/restore', ({ params }) => {
+      const current = find(String(params.id))
+      if (!current || notTrashed(current)) return notFound()
+      const rank = rankAtColumnTop(current.status, current.id)
+      return HttpResponse.json({ task: save(current.id, { deletedAt: null, rank }) })
+    }),
+
+    http.delete('/api/tasks/:id/permanent', ({ params }) => {
+      const current = find(String(params.id))
+      if (!current || notTrashed(current)) return notFound()
+      stored = stored.filter((t) => t.id !== current.id)
+      return new HttpResponse(null, { status: 204 })
     }),
   ]
 

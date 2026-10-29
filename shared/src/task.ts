@@ -12,6 +12,11 @@ export type Priority = z.infer<typeof prioritySchema>
 
 export const FREQUENCIES = ['daily', 'weekly', 'monthly'] as const
 
+/** The views GET /api/tasks?view= understands (ADR-0004). Board is the default. */
+export const TASK_VIEWS = ['board', 'archive', 'trash'] as const
+export const taskViewSchema = z.enum(TASK_VIEWS)
+export type TaskView = z.infer<typeof taskViewSchema>
+
 // ADR-0003 limits. Exported so the client can show them and tests can name them.
 export const TITLE_MAX_LENGTH = 200
 export const DESCRIPTION_MAX_LENGTH = 2000

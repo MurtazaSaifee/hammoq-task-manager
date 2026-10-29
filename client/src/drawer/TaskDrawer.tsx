@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { BOARD_QUERY_KEY, useBoard } from '../board/useBoard'
+import { useTaskActions } from '../views/useTaskActions'
 import { TaskEditor } from './TaskEditor'
 import { NEW_TASK } from './useTaskParam'
 
@@ -19,6 +20,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   const board = useBoard()
   const [reloads, setReloads] = useState(0)
   const [conflict, setConflict] = useState(false)
+  const actions = useTaskActions()
   const isNew = target === NEW_TASK
 
   const knownTags = [...new Set((board.data ?? []).flatMap((task) => task.tags))].sort()
@@ -63,8 +65,31 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
     )
   }
 
+  // Archive and Delete close the drawer first, then run; the Undo toast brings the task back.
+  const headerActions = (
+    <>
+      <HeaderButton
+        onClick={() => {
+          onClose()
+          void actions.archive(task)
+        }}
+      >
+        Archive
+      </HeaderButton>
+      <HeaderButton
+        tone="danger"
+        onClick={() => {
+          onClose()
+          void actions.trash(task)
+        }}
+      >
+        Delete
+      </HeaderButton>
+    </>
+  )
+
   return (
-    <Panel label="Edit task" onKeyDown={onKeyDown}>
+    <Panel label="Edit task" onKeyDown={onKeyDown} actions={headerActions}>
       {conflict && (
         <Notice role="status" tone="amber">
           This task was changed in another tab, so this drawer now shows the latest version. Your edits were not
@@ -86,10 +111,12 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 function Panel({
   label,
   onKeyDown,
+  actions,
   children,
 }: {
   label: string
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+  actions?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -101,8 +128,9 @@ function Panel({
         aria-label={label}
         className="relative flex h-full w-full max-w-lg flex-col bg-pc-surface shadow-xl"
       >
-        <header className="border-b border-pc-line px-5 py-3">
+        <header className="flex items-center gap-2 border-b border-pc-line px-5 py-3">
           <h2 className="text-sm font-semibold text-pc-ink">{label}</h2>
+          {actions && <div className="ml-auto flex gap-2">{actions}</div>}
         </header>
         {children}
       </div>
@@ -121,6 +149,27 @@ function Notice({ role, tone, children }: { role: 'status' | 'alert'; tone?: 'am
     <p role={role} className={`mx-5 mt-4 rounded-md border px-3 py-2 text-[13px] ${style}`}>
       {children}
     </p>
+  )
+}
+
+function HeaderButton({
+  tone,
+  onClick,
+  children,
+}: {
+  tone?: 'danger'
+  onClick: () => void
+  children: ReactNode
+}) {
+  const color = tone === 'danger' ? 'text-pc-danger' : 'text-pc-ink'
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-md border border-pc-line-strong px-2.5 py-1 text-[12px] ${color} hover:bg-pc-canvas focus-visible:outline-2 focus-visible:outline-pc-accent`}
+    >
+      {children}
+    </button>
   )
 }
 

@@ -59,7 +59,7 @@ describe('completing a recurring task in the drawer', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Next occurrence created, due Tomorrow')
+    expect(await screen.findByText('Next occurrence created, due Tomorrow')).toBeInTheDocument()
     const todo = await column('To do')
     expect(await within(todo).findByRole('button', { name: /^Water plants\b/ })).toBeInTheDocument()
     // The new occurrence is above the task that was already in To do.
@@ -102,7 +102,7 @@ describe('completing a recurring task by dragging it to Done', () => {
     await pickUp(user, 'Water plants')
     await user.keyboard('[ArrowRight][Space]')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Next occurrence created, due Tomorrow')
+    expect(await screen.findByText('Next occurrence created, due Tomorrow')).toBeInTheDocument()
     expect(await within(await column('To do')).findByRole('button', { name: /^Water plants\b/ })).toBeInTheDocument()
     expect(within(await column('Done')).getByRole('button', { name: /^Water plants\b/ })).toBeInTheDocument()
   })

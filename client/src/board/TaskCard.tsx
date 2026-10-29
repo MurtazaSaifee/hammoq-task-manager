@@ -3,6 +3,8 @@ import { CSS } from '@dnd-kit/utilities'
 import { dueLabel, type DueTone, type Task } from '@task-manager/shared'
 import { PriorityBars } from '../ui/PriorityBars'
 import { RepeatIcon } from '../ui/RepeatIcon'
+import { ArchiveIcon, TrashIcon } from '../ui/icons'
+import { useTaskActions } from '../views/useTaskActions'
 import { tagColor } from './tagColor'
 
 const FRAME = 'rounded-md border border-pc-line bg-pc-surface text-[13px] text-pc-ink'
@@ -69,12 +71,17 @@ interface TaskCardProps {
   onOpen: (id: string) => void
 }
 
+const ICON_BUTTON =
+  'flex size-6 items-center justify-center rounded-md bg-pc-surface text-pc-muted hover:bg-pc-canvas hover:text-pc-ink focus-visible:outline-2 focus-visible:outline-pc-accent'
+
 /**
  * One task in a column. The li stays the list item. The button is the drag handle and the open
  * control: dnd-kit's listeners and attributes go on it, so it takes focus and the keyboard, mouse
- * and touch drags. A click without a drag opens the drawer.
+ * and touch drags. A click without a drag opens the drawer. Archive and Delete sit in the corner
+ * and show on hover or focus.
  */
 export function TaskCard({ task, today, onOpen }: TaskCardProps) {
+  const actions = useTaskActions()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
   })
@@ -83,17 +90,38 @@ export function TaskCard({ task, today, onOpen }: TaskCardProps) {
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`${FRAME} hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}`}
+      className={`${FRAME} group relative hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}`}
     >
       <button
         type="button"
         {...attributes}
         {...listeners}
         onClick={() => onOpen(task.id)}
-        className={`${FACE} cursor-grab touch-none focus-visible:outline-2 focus-visible:outline-pc-accent`}
+        className={`${FACE} cursor-grab touch-none pr-14 focus-visible:outline-2 focus-visible:outline-pc-accent`}
       >
         <CardFace task={task} today={today} />
       </button>
+
+      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <button
+          type="button"
+          aria-label={`Archive ${task.title}`}
+          title="Archive"
+          onClick={() => void actions.archive(task)}
+          className={ICON_BUTTON}
+        >
+          <ArchiveIcon />
+        </button>
+        <button
+          type="button"
+          aria-label={`Delete ${task.title}`}
+          title="Delete"
+          onClick={() => void actions.trash(task)}
+          className={ICON_BUTTON}
+        >
+          <TrashIcon />
+        </button>
+      </div>
     </li>
   )
 }

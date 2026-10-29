@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { compareBoardOrder, dueLabel, toCalendarDate, type Task, type TaskMove, type TaskPatch } from '@task-manager/shared'
 import { createTask, fetchBoard, moveTask, updateTask } from '../api/client'
-import { useToast } from '../ui/ToastProvider'
+import { useToast } from '../ui/Toaster'
 
 export const BOARD_QUERY_KEY = ['tasks', 'board'] as const
 
@@ -66,7 +66,7 @@ export function useMoveTask() {
       queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
         tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
       )
-      if (spawned) toast.show(occurrenceMessage(spawned))
+      if (spawned) toast.show({ text: occurrenceMessage(spawned) })
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY }),
   })
@@ -82,7 +82,7 @@ export function useSaveTask() {
       queryClient.setQueryData<Task[]>(BOARD_QUERY_KEY, (tasks) =>
         tasks && sortedWith(tasks.map((t) => (t.id === task.id ? task : t)), spawned),
       )
-      if (spawned) toast.show(occurrenceMessage(spawned))
+      if (spawned) toast.show({ text: occurrenceMessage(spawned) })
       return queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY })
     },
   })

@@ -8,6 +8,7 @@ export {
   RECURRENCE_MAX_INTERVAL,
   STATUSES,
   TAG_MAX_LENGTH,
+  TASK_VIEWS,
   TAGS_MAX_COUNT,
   TITLE_MAX_LENGTH,
   apiErrorBodySchema,
@@ -24,6 +25,7 @@ export {
   taskSchema,
   taskToDraft,
   taskUpdateResponseSchema,
+  taskViewSchema,
   tasksResponseSchema,
 } from './task'
 export type {
@@ -42,6 +44,7 @@ export type {
   TaskMoveResponse,
   TaskPatch,
   TaskUpdateResponse,
+  TaskView,
 } from './task'
 export { normalizeTag } from './tag'
 export { rankAtTop, rankBetween, rankSequence } from './rank'

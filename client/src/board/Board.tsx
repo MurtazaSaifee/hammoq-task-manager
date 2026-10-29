@@ -21,7 +21,7 @@ import {
   type Task,
   type TaskFilters,
 } from '@task-manager/shared'
-import { useToast } from '../ui/ToastProvider'
+import { useToast } from '../ui/Toaster'
 import { Column } from './Column'
 import { CardBody } from './TaskCard'
 import { planMove } from './moves'
@@ -56,9 +56,9 @@ interface BoardProps {
 export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps) {
   const board = useBoard()
   const moveTask = useMoveTask()
-  const toast = useToast()
   const [activeId, setActiveId] = useState<string | null>(null)
   const [overStatus, setOverStatus] = useState<Status | null>(null)
+  const toast = useToast()
 
   const sensors = useSensors(
     // Mouse: a 5px drag, so a plain click on a card still opens it.
@@ -111,7 +111,7 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     if (!plan) return
     moveTask.mutate(
       { taskId: String(active.id), move: plan.move, provisionalRank: plan.provisionalRank },
-      { onError: () => toast.show(MOVE_FAILED_MESSAGE) },
+      { onError: () => toast.show({ text: MOVE_FAILED_MESSAGE, tone: 'error' }) },
     )
   }
 
