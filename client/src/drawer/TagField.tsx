@@ -76,7 +76,7 @@ export function TagField({ tags, knownTags, onChange }: TagFieldProps) {
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Add a tag, then Enter"
-        className="rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-1.5 text-[13px] text-pc-ink placeholder:text-pc-faint focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
+        className="rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-1.5 text-[13px] text-pc-ink placeholder:text-pc-muted focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
       />
 
       {suggestions.length > 0 && (

@@ -9,7 +9,7 @@ export function ViewHeading({ title, count, description }: { title: string; coun
   return (
     <div className="mb-4">
       <div className="flex items-center gap-2">
-        <h1 className="text-lg font-semibold text-pc-ink">{title}</h1>
+        <h1 className="text-sm font-semibold text-pc-ink">{title}</h1>
         {count !== undefined && <span className="text-[12px] tabular-nums text-pc-muted">{count}</span>}
       </div>
       <p className="mt-1 text-[13px] text-pc-muted">{description}</p>

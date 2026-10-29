@@ -34,7 +34,7 @@ export function QuickAdd({ status, onClose }: QuickAddProps) {
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Task title, then Enter"
-        className="rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-2 text-[13px] text-pc-ink placeholder:text-pc-faint focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
+        className="rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-2 text-[13px] text-pc-ink placeholder:text-pc-muted focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
       />
       {create.isError && (
         <p role="alert" className="text-[12px] text-pc-danger">

@@ -43,7 +43,7 @@ export function Checklist({ items, onChange }: ChecklistProps) {
                   onChange={() =>
                     onChange(items.map((other) => (other.id === item.id ? { ...other, done: !other.done } : other)))
                   }
-                  className="size-4 accent-pc-done"
+                  className="size-4 accent-pc-done focus-visible:outline-2 focus-visible:outline-pc-accent"
                 />
                 <span className={item.done ? 'text-pc-muted line-through' : 'text-pc-ink'}>{item.title}</span>
               </label>
@@ -68,7 +68,7 @@ export function Checklist({ items, onChange }: ChecklistProps) {
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder={full ? `A task can have up to ${CHECKLIST_MAX_ITEMS} items` : 'Add an item, then Enter'}
-        className="rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-1.5 text-[13px] text-pc-ink placeholder:text-pc-faint focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
+        className="rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-1.5 text-[13px] text-pc-ink placeholder:text-pc-muted focus:border-pc-accent focus:outline-2 focus:outline-offset-0 focus:outline-pc-accent"
       />
     </section>
   )

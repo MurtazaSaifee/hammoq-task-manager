@@ -31,7 +31,8 @@ ADR-0004 fixed the behaviour: Kanban board, Archive and Trash views, client-side
   | faint | `#A3A6AF` |
   | accent (cobalt) | `#3355E0` |
   | status: to do | `#9AA0AA` |
-  | status: in progress | `#E0A100` |
+  | status: in progress | `#E0A100` (glyphs only) |
+  | status: in progress, text | `#946200` (ticket 09: amber text such as "Today" must reach 4.5:1 on white, and `#E0A100` is 2.3:1) |
   | status: done | `#2F9E5B` |
   | danger | `#D93B3B` |
 

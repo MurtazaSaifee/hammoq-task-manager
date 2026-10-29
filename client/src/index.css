@@ -13,6 +13,8 @@
   --color-pc-accent-soft: #ebeffd;
   --color-pc-todo: #9aa0aa;
   --color-pc-doing: #e0a100;
+  /* Amber for text only (Today labels, warnings): #e0a100 is 2.3:1 on white, so text uses this darker shade. */
+  --color-pc-doing-ink: #946200;
   --color-pc-done: #2f9e5b;
   --color-pc-danger: #d93b3b;
 

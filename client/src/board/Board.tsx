@@ -21,6 +21,7 @@ import {
   type Task,
   type TaskFilters,
 } from '@task-manager/shared'
+import { usePrefersReducedMotion } from '../ui/useReducedMotion'
 import { useToast } from '../ui/Toaster'
 import { Column } from './Column'
 import { CardBody } from './TaskCard'
@@ -59,6 +60,7 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
   const [activeId, setActiveId] = useState<string | null>(null)
   const [overStatus, setOverStatus] = useState<Status | null>(null)
   const toast = useToast()
+  const reduceMotion = usePrefersReducedMotion()
 
   const sensors = useSensors(
     // Mouse: a 5px drag, so a plain click on a card still opens it.
@@ -144,7 +146,8 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
               </button>
             </p>
           )}
-          <div className="grid gap-4 md:grid-cols-3">
+          {/* Phones swipe between full-width columns; desktop shows all three side by side. */}
+          <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto md:grid md:snap-none md:grid-cols-3 md:overflow-visible">
             {STATUSES.map((status) => (
               <Column
                 key={status}
@@ -158,7 +161,10 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
             ))}
           </div>
         </div>
-        <DragOverlay>{activeTask ? <CardBody task={activeTask} today={today} lifted /> : null}</DragOverlay>
+        {/* No drop animation when the user asks for less motion: the card lands at once. */}
+        <DragOverlay dropAnimation={reduceMotion ? null : undefined}>
+          {activeTask ? <CardBody task={activeTask} today={today} lifted /> : null}
+        </DragOverlay>
       </DndContext>
     </>
   )

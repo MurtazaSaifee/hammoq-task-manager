@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { BOARD_QUERY_KEY, useBoard } from '../board/useBoard'
 import { useTaskActions } from '../views/useTaskActions'
@@ -25,9 +25,14 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 
   const knownTags = [...new Set((board.data ?? []).flatMap((task) => task.tags))].sort()
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') onClose()
-  }
+  // Escape closes the drawer wherever focus is, including the fields inside it (ticket 09).
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   // Another tab saved first: refetch so the drawer shows the latest version, and remount the form on it.
   async function reloadAfterConflict() {
@@ -38,7 +43,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 
   if (isNew) {
     return (
-      <Panel label="New task" onKeyDown={onKeyDown}>
+      <Panel label="New task">
         <TaskEditor key={reloads} knownTags={knownTags} onDone={onClose} onConflict={reloadAfterConflict} onCancel={onClose} />
       </Panel>
     )
@@ -48,7 +53,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 
   if (board.isError) {
     return (
-      <Panel label="Edit task" onKeyDown={onKeyDown}>
+      <Panel label="Edit task">
         <Notice role="alert">Couldn&apos;t load this task. Close and try again.</Notice>
         <CloseButton onClose={onClose} />
       </Panel>
@@ -58,7 +63,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   const task = board.data.find((candidate) => candidate.id === target)
   if (!task) {
     return (
-      <Panel label="Edit task" onKeyDown={onKeyDown}>
+      <Panel label="Edit task">
         <Notice role="status">This task no longer exists. It may have been deleted.</Notice>
         <CloseButton onClose={onClose} />
       </Panel>
@@ -89,7 +94,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   )
 
   return (
-    <Panel label="Edit task" onKeyDown={onKeyDown} actions={headerActions}>
+    <Panel label="Edit task" actions={headerActions}>
       {conflict && (
         <Notice role="status" tone="amber">
           This task was changed in another tab, so this drawer now shows the latest version. Your edits were not
@@ -110,17 +115,15 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 
 function Panel({
   label,
-  onKeyDown,
   actions,
   children,
 }: {
   label: string
-  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
   actions?: ReactNode
   children: ReactNode
 }) {
   return (
-    <div className="fixed inset-0 z-40 flex justify-end" onKeyDown={onKeyDown}>
+    <div className="fixed inset-0 z-40 flex justify-end">
       <div aria-hidden="true" className="absolute inset-0 bg-pc-ink/20" />
       <div
         role="dialog"
@@ -141,7 +144,7 @@ function Panel({
 function Notice({ role, tone, children }: { role: 'status' | 'alert'; tone?: 'amber'; children: ReactNode }) {
   const style =
     tone === 'amber'
-      ? 'border-amber-300 bg-amber-50 text-amber-900'
+      ? 'border-pc-doing/60 bg-pc-doing/10 text-pc-doing-ink'
       : role === 'alert'
         ? 'border-pc-danger/40 bg-pc-surface text-pc-danger'
         : 'border-pc-line bg-pc-canvas text-pc-ink'
