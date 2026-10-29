@@ -20,6 +20,11 @@ export function notFound(message = 'Not found'): AppError {
   return new AppError(404, 'NOT_FOUND', message)
 }
 
+/** The request was based on a stale view: a version or neighbour no longer matches the database. */
+export function conflict(message: string): AppError {
+  return new AppError(409, 'CONFLICT', message)
+}
+
 export interface IssueLike {
   path: PropertyKey[]
   message: string
