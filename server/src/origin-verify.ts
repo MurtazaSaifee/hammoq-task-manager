@@ -6,20 +6,26 @@ import { forbidden } from './errors'
 export const ORIGIN_VERIFY_HEADER = 'x-origin-verify'
 
 /**
- * Rejects requests that did not come through CloudFront, so the WAF and rate limits can't be
- * bypassed by calling the raw execute-api URL. When no secret is configured (local dev and tests)
- * the check is skipped.
+ * True when the header value is the origin secret. Shared by the Express middleware and the Lambda
+ * handler, which checks before it builds the app.
  *
  * Both values are hashed before comparing. Digests are always the same length, so timingSafeEqual
  * never leaks the secret's length or how many leading characters matched.
  */
+export function originHeaderMatches(given: unknown, secret: string): boolean {
+  return typeof given === 'string' && timingSafeEqual(digest(given), digest(secret))
+}
+
+/**
+ * Rejects requests that did not come through CloudFront, so the WAF and rate limits can't be
+ * bypassed by calling the raw execute-api URL. When no secret is configured (local dev and tests)
+ * the check is skipped.
+ */
 export function originVerify(secret: string | undefined): RequestHandler {
   if (secret === undefined) return (_req, _res, next) => next()
 
-  const expected = digest(secret)
   return (req, _res, next) => {
-    const given = req.headers[ORIGIN_VERIFY_HEADER]
-    if (typeof given === 'string' && timingSafeEqual(digest(given), expected)) return next()
+    if (originHeaderMatches(req.headers[ORIGIN_VERIFY_HEADER], secret)) return next()
     next(forbidden())
   }
 }

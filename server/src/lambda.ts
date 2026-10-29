@@ -2,12 +2,13 @@
  * Lambda entry point (bundled to dist/lambda.mjs). Not used by local dev or tests.
  *
  * Secrets come from SSM SecureString parameters whose names the CDK stack passes in as env vars.
- * Everything is loaded and connected once per cold start, then reused by warm invocations.
+ * The origin secret is read first and checked on every request (ADR-0006). The Mongo URI is read
+ * and the connection opened only once a request has passed that check, once per cold start.
  */
 import mongoose from 'mongoose'
 import { createApp } from './app'
 import { createLambdaHandler } from './lambda/handler'
-import { loadSecrets, ssmParameterReader } from './lambda/secrets'
+import { requiredParameter, ssmParameterReader } from './lambda/secrets'
 import { createTaskService } from './tasks/service'
 
 const names = {
@@ -16,20 +17,24 @@ const names = {
 }
 const readParameter = ssmParameterReader()
 
-export const handler = createLambdaHandler(async () => {
-  const secrets = await loadSecrets(names, readParameter)
+export const handler = createLambdaHandler({
+  loadOriginSecret: () => requiredParameter(readParameter, names.originSecret),
 
-  const connection = mongoose.createConnection(secrets.mongoUri, { serverSelectionTimeoutMS: 5000 })
-  try {
-    await connection.asPromise()
-  } catch (err) {
-    await connection.close().catch(() => {})
-    throw err
-  }
+  buildApp: async (originSecret) => {
+    const mongoUri = await requiredParameter(readParameter, names.mongoUri)
 
-  return createApp({
-    secureCookie: true,
-    tasks: createTaskService(connection),
-    originSecret: secrets.originSecret,
-  })
+    const connection = mongoose.createConnection(mongoUri, { serverSelectionTimeoutMS: 5000 })
+    try {
+      await connection.asPromise()
+    } catch (err) {
+      await connection.close().catch(() => {})
+      throw err
+    }
+
+    return createApp({
+      secureCookie: true,
+      tasks: createTaskService(connection),
+      originSecret,
+    })
+  },
 })
