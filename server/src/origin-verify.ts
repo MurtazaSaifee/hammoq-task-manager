@@ -17,7 +17,7 @@ export function originHeaderMatches(given: unknown, secret: string): boolean {
 }
 
 /**
- * Rejects requests that did not come through CloudFront, so the WAF and rate limits can't be
+ * Rejects requests that did not come through CloudFront, so CloudFront's edge protections can't be
  * bypassed by calling the raw execute-api URL. When no secret is configured (local dev and tests)
  * the check is skipped.
  */

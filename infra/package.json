@@ -2,7 +2,7 @@
   "name": "@task-manager/infra",
   "version": "0.0.0",
   "private": true,
-  "description": "AWS CDK stack: private S3 site, CloudFront with WAF, HTTP API and Lambda, budget alert (ticket 08).",
+  "description": "AWS CDK stack: private S3 site, CloudFront, HTTP API and Lambda, budget alert (ticket 08).",
   "scripts": {
     "synth": "npm --prefix ../client run build && npm --prefix ../server run build && cdk synth",
     "deploy": "npm --prefix ../client run build && npm --prefix ../server run build && cdk deploy --profile \"${AWS_PROFILE:-hammoq}\"",

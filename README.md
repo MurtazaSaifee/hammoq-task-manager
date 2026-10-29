@@ -6,9 +6,9 @@ A personal Kanban board for tasks. There is no sign-up: each browser gets an ano
 
 The scope and the decisions behind it are in `docs/SCOPE.md` and `docs/adr/`.
 
-## Before this goes live: two steps for Murtaza
+## Before this goes live: one step for Murtaza
 
-Delete this section once both are done.
+Delete this section once it is done.
 
 1. **Create the Atlas database and store its URI.** In MongoDB Atlas, create an M0 cluster (or open an existing one), add a database user with a generated password (readWrite on your database), add `0.0.0.0/0` under Network Access, and copy the `mongodb+srv://` string with the password filled in. Then store it in SSM with hidden input:
 
@@ -22,10 +22,6 @@ Delete this section once both are done.
 
    No redeploy is needed. Until the parameter exists, the site loads and the API returns a generic 500. The Lambda retries the connection on the next request, so the API starts working once the parameter is written.
 
-2. **Decide the WAF question.** The CloudFront Free plan could not be attached. The apex domain `murtazasaifee.com` is already on the Free plan of the existing `murtazasaifee.com` distribution, and an apex domain can be on one Free plan only. The WAF currently runs pay-as-you-go, about $9 a month (about $0.30 a day), which is well above the under-$1 budget in ADR-0006. Choose one:
-   - **Drop the WAF.** $0. API Gateway throttling (about 20 requests a second, burst 40; this is not per IP), the origin lock and strict validation all stay. This needs a stack change to remove the web ACL from `infra/lib/hammoq-stack.ts`, then a redeploy.
-   - **Keep the WAF on pay-as-you-go.** About $9 a month.
-   - **Move the app to its own apex domain** with its own Free plan. $0, but it needs a second domain.
 
 ## Features
 
@@ -47,7 +43,7 @@ Delete this section once both are done.
 Browser
   │  https://tasks.murtazasaifee.com
   ▼
-CloudFront (WAF attached; adds X-Origin-Verify)
+CloudFront (adds X-Origin-Verify; Shield Standard DDoS protection)
   ├── /*      ──► S3 (private bucket, Origin Access Control): the React build
   └── /api/*  ──► API Gateway (HTTP API)
                     └─► Lambda (Express via serverless-http)
@@ -60,13 +56,21 @@ origin header before it connects to the database.
 
 The whole app is one CDK stack, `HammoqTaskStack`, in us-east-1. The frontend and the API share one origin, so there is no CORS. The decisions behind each part are in ADR-0001 (stack and deployment) and ADR-0006 (security and cost).
 
+**Protection layers.** There is no WAF, which was dropped to stay within the $0 budget (ADR-0006, amendment 2026-10-29). The API is protected by:
+- API Gateway throttling: about 20 requests a second, burst 40, shared by all callers (not per IP).
+- The origin lock: CloudFront adds `X-Origin-Verify`, so the raw API URL returns 403 before it touches the database.
+- CloudFront's built-in Shield Standard DDoS protection.
+- Strict Zod validation, unknown keys rejected, and a 16 KB body limit.
+- Owner scoping: every query filters on the owner cookie.
+- helmet on API responses and a Content-Security-Policy for the app.
+
 ## Tech stack
 
 - **Language:** TypeScript in strict mode, end to end, in npm workspaces.
 - **shared:** Zod 4 schemas (one validation source for the form and the API), fractional-indexing for ranks, and the pure rules (dates, recurrence, filters, tags). Callers never import the libraries directly.
 - **client:** React 19, Vite 8, Tailwind CSS 4 (Precision tokens, ADR-0007), TanStack Query 5, dnd-kit, Geist (self-hosted, so the CSP stays `'self'`).
 - **server:** Express 5, Helmet, Mongoose 9 on MongoDB. Transactions need a replica set.
-- **infra:** AWS CDK in TypeScript. S3, CloudFront, WAF, API Gateway, Lambda, SSM, Route 53, ACM and an AWS Budget.
+- **infra:** AWS CDK in TypeScript. S3, CloudFront, API Gateway, Lambda, SSM, Route 53, ACM and an AWS Budget.
 - **Tests:** Vitest, Supertest with an in-memory MongoDB replica set, React Testing Library with Mock Service Worker.
 
 ## Run locally
@@ -150,7 +154,7 @@ I would do this next because it is the limit a real user reaches in normal use. 
 
 ## Deploy
 
-The stack is `HammoqTaskStack` in us-east-1. A private S3 bucket holds the client, CloudFront (with WAF) serves it, and an HTTP API runs the server on Lambda. See ADR-0001 and ADR-0006 for the cost and security choices.
+The stack is `HammoqTaskStack` in us-east-1. A private S3 bucket holds the client, CloudFront serves it, and an HTTP API runs the server on Lambda. See ADR-0001 and ADR-0006 for the cost and security choices.
 
 ### One-time setup
 
@@ -165,20 +169,7 @@ npm run deploy -w infra
 
 This builds the client and server bundles, then runs `cdk deploy` with the `hammoq` profile (or `AWS_PROFILE`). It needs `AWS_ACCOUNT_ID`, `HOSTED_ZONE_ID`, `DOMAIN_NAME` and `BUDGET_ALERT_EMAIL` in `.env`. Each deploy uploads the client build and invalidates `/*` in the CloudFront cache.
 
-The stack outputs `SiteUrl`, `DistributionId`, `DistributionArn`, `WebAclArn` and `RawApiUrl`. Other infra scripts: `npm run synth -w infra` and `npm run typecheck -w infra`.
-
-### CloudFront Free plan (on hold)
-
-CloudFormation cannot subscribe a distribution to the CloudFront flat-rate plan. This is the step that could not be done for the apex domain (see the first section). If you move the app to its own apex domain and want its Free plan, run this once after the first deploy:
-
-```sh
-aws pricing-plan-manager create-subscription \
-  --plan-family CloudFront --plan-tier FREE \
-  --resource-arns <DistributionArn> <WebAclArn> \
-  --profile hammoq --region us-east-1
-```
-
-Before you delete the stack, cancel this subscription first. Deleting a distribution that is still on the plan may fail.
+The stack outputs `SiteUrl`, `DistributionId`, `DistributionArn` and `RawApiUrl`. Other infra scripts: `npm run synth -w infra` and `npm run typecheck -w infra`.
 
 ### Rotate the origin secret
 

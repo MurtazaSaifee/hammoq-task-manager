@@ -20,7 +20,7 @@ const repoRoot = resolve(__dirname, '../..')
 const app = new cdk.App()
 new HammoqStack(app, 'HammoqTaskStack', {
   env: { account: config.accountId, region: 'us-east-1' },
-  description: 'Hammoq task manager: S3 site, CloudFront, WAF, HTTP API and Lambda',
+  description: 'Hammoq task manager: S3 site, CloudFront, HTTP API and Lambda',
   hostedZoneId: config.hostedZoneId,
   zoneName: config.zoneName,
   budgetAlertEmail: config.budgetAlertEmail,

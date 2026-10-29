@@ -35,62 +35,17 @@ describe('HammoqStack', () => {
     template = Template.fromStack(stack)
   })
 
-  describe('edge: WAF web ACL', () => {
-    it('has the four rules: rate limit on /api/*, Core Rule Set, Known Bad Inputs, IP Reputation', () => {
-      template.hasResourceProperties('AWS::WAFv2::WebACL', {
-        Scope: 'CLOUDFRONT',
-        DefaultAction: { Allow: {} },
-        Rules: Match.arrayWith([
-          Match.objectLike({
-            Name: 'ApiRateLimit',
-            Action: { Block: {} },
-            Statement: {
-              RateBasedStatement: Match.objectLike({
-                Limit: 300,
-                AggregateKeyType: 'IP',
-                EvaluationWindowSec: 300,
-                ScopeDownStatement: {
-                  ByteMatchStatement: Match.objectLike({ SearchString: '/api/', PositionalConstraint: 'STARTS_WITH' }),
-                },
-              }),
-            },
-          }),
-        ]),
-      })
-
-      const acl = template.findResources('AWS::WAFv2::WebACL')
-      const rules = Object.values(acl)[0]?.Properties.Rules as { Name: string }[]
-      expect(rules.map((rule) => rule.Name).sort()).toEqual(
-        [
-          'ApiRateLimit',
-          'AWSManagedRulesCommonRuleSet',
-          'AWSManagedRulesKnownBadInputsRuleSet',
-          'AWSManagedRulesAmazonIpReputationList',
-        ].sort(),
-      )
+  describe('edge: no WAF (ADR-0006, amendment 2026-10-29)', () => {
+    it('deploys no WAF web ACL', () => {
+      template.resourceCountIs('AWS::WAFv2::WebACL', 0)
     })
 
-    it('counts, not blocks, SizeRestrictions_BODY in the Core Rule Set, so the app enforces its own 16 KB limit', () => {
-      template.hasResourceProperties('AWS::WAFv2::WebACL', {
-        Rules: Match.arrayWith([
-          Match.objectLike({
-            Name: 'AWSManagedRulesCommonRuleSet',
-            Statement: {
-              ManagedRuleGroupStatement: Match.objectLike({
-                VendorName: 'AWS',
-                Name: 'AWSManagedRulesCommonRuleSet',
-                RuleActionOverrides: [{ Name: 'SizeRestrictions_BODY', ActionToUse: { Count: {} } }],
-              }),
-            },
-          }),
-        ]),
-      })
-    })
-
-    it('is attached to the CloudFront distribution', () => {
-      template.hasResourceProperties('AWS::CloudFront::Distribution', {
-        DistributionConfig: Match.objectLike({ WebACLId: Match.anyValue() }),
-      })
+    it('does not attach a web ACL to the CloudFront distribution', () => {
+      const distributions = template.findResources('AWS::CloudFront::Distribution')
+      expect(Object.keys(distributions)).toHaveLength(1)
+      for (const distribution of Object.values(distributions)) {
+        expect(distribution.Properties.DistributionConfig).not.toHaveProperty('WebACLId')
+      }
     })
   })
 
@@ -220,11 +175,10 @@ describe('HammoqStack', () => {
       })
     })
 
-    it('exports the site URL, distribution ID and ARN, web ACL ARN and raw API URL', () => {
+    it('exports the site URL, distribution ID and ARN and raw API URL', () => {
       template.hasOutput('SiteUrl', { Value: 'https://tasks.example.com' })
       template.hasOutput('DistributionId', Match.anyValue())
       template.hasOutput('DistributionArn', Match.anyValue())
-      template.hasOutput('WebAclArn', Match.anyValue())
       template.hasOutput('RawApiUrl', Match.anyValue())
     })
   })

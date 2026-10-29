@@ -12,7 +12,6 @@ import * as route53 from 'aws-cdk-lib/aws-route53'
 import * as targets from 'aws-cdk-lib/aws-route53-targets'
 import * as s3 from 'aws-cdk-lib/aws-s3'
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment'
-import * as wafv2 from 'aws-cdk-lib/aws-wafv2'
 import type { Construct } from 'constructs'
 
 /** SSM SecureString names. The secrets are created by hand or by scripts/setup-aws.sh, never by this stack. */
@@ -37,15 +36,15 @@ export interface HammoqStackProps extends cdk.StackProps {
 
 /**
  * One stack holds the whole app: a private S3 site, the HTTP API and Lambda behind CloudFront,
- * the WAF, the certificate and DNS, and the cost alert. Everything is in us-east-1, which
- * CloudFront and its WAF and ACM certificate require.
+ * the certificate and DNS, and the cost alert. Everything is in us-east-1, which
+ * CloudFront and its ACM certificate require. There is no WAF (ADR-0006, amendment 2026-10-29).
  */
 export class HammoqStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: HammoqStackProps) {
     super(scope, id, props)
 
     if (!cdk.Token.isUnresolved(this.region) && this.region !== 'us-east-1') {
-      throw new Error(`HammoqStack must deploy to us-east-1 (CloudFront, WAF and ACM need it), not ${this.region}`)
+      throw new Error(`HammoqStack must deploy to us-east-1 (CloudFront and ACM need it), not ${this.region}`)
     }
 
     const siteDomain = `tasks.${props.zoneName}`
@@ -142,42 +141,6 @@ export class HammoqStack extends cdk.Stack {
       sourceArn: this.formatArn({ service: 'execute-api', resource: httpApi.ref, resourceName: '*/*/*' }),
     })
 
-    // ── WAF (CloudFront scope, covered by the Free plan) ────────────────────
-    const webAcl = new wafv2.CfnWebACL(this, 'WebAcl', {
-      name: 'hammoq-task-web-acl',
-      scope: 'CLOUDFRONT',
-      defaultAction: { allow: {} },
-      visibilityConfig: visibility('hammoqTaskWebAcl'),
-      rules: [
-        {
-          name: 'ApiRateLimit',
-          priority: 0,
-          action: { block: {} },
-          statement: {
-            rateBasedStatement: {
-              limit: 300,
-              evaluationWindowSec: 300,
-              aggregateKeyType: 'IP',
-              scopeDownStatement: {
-                byteMatchStatement: {
-                  searchString: '/api/',
-                  fieldToMatch: { uriPath: {} },
-                  textTransformations: [{ priority: 0, type: 'NONE' }],
-                  positionalConstraint: 'STARTS_WITH',
-                },
-              },
-            },
-          },
-          visibilityConfig: visibility('ApiRateLimit'),
-        },
-        // SizeRestrictions_BODY is counted, not blocked: the app's own 16 KB limit answers with a 413
-        // in the ADR-0005 error shape (ADR-0006).
-        managedRule('AWSManagedRulesCommonRuleSet', 1, ['SizeRestrictions_BODY']),
-        managedRule('AWSManagedRulesKnownBadInputsRuleSet', 2),
-        managedRule('AWSManagedRulesAmazonIpReputationList', 3),
-      ],
-    })
-
     // ── CloudFront: /* from S3, /api/* from the HTTP API ────────────────────
     const apiDomain = cdk.Fn.select(2, cdk.Fn.split('/', httpApi.attrApiEndpoint))
     const distribution = new cloudfront.Distribution(this, 'SiteDistribution', {
@@ -188,7 +151,6 @@ export class HammoqStack extends cdk.Stack {
         domainName: siteDomain,
         validation: acm.CertificateValidation.fromDns(zone),
       }),
-      webAclId: webAcl.attrArn,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
@@ -261,36 +223,10 @@ export class HammoqStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'SiteUrl', { value: `https://${siteDomain}` })
     new cdk.CfnOutput(this, 'DistributionId', { value: distribution.distributionId })
     new cdk.CfnOutput(this, 'DistributionArn', { value: distribution.distributionArn })
-    new cdk.CfnOutput(this, 'WebAclArn', { value: webAcl.attrArn })
     new cdk.CfnOutput(this, 'RawApiUrl', { value: httpApi.attrApiEndpoint })
   }
 
   private parameterArn(name: string): string {
     return this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: name.replace(/^\//, '') })
-  }
-}
-
-function visibility(metricName: string) {
-  return { cloudWatchMetricsEnabled: true, metricName, sampledRequestsEnabled: true }
-}
-
-/**
- * A managed rule group. `countRules` lists rules inside the group that should count instead of
- * taking their default action (so they are logged but not enforced by the WAF).
- */
-function managedRule(name: string, priority: number, countRules: string[] = []): wafv2.CfnWebACL.RuleProperty {
-  const ruleActionOverrides = countRules.map((ruleName) => ({ name: ruleName, actionToUse: { count: {} } }))
-  return {
-    name,
-    priority,
-    overrideAction: { none: {} },
-    statement: {
-      managedRuleGroupStatement: {
-        vendorName: 'AWS',
-        name,
-        ...(ruleActionOverrides.length > 0 ? { ruleActionOverrides } : {}),
-      },
-    },
-    visibilityConfig: visibility(name),
   }
 }
