@@ -8,7 +8,11 @@ function groupByStatus(tasks: Task[]): Record<Status, Task[]> {
   return groups
 }
 
-export function Board() {
+interface BoardProps {
+  onOpenTask: (id: string) => void
+}
+
+export function Board({ onOpenTask }: BoardProps) {
   const board = useBoard()
 
   if (board.isPending) {
@@ -34,7 +38,7 @@ export function Board() {
       )}
       <div className="grid gap-4 md:grid-cols-3">
         {STATUSES.map((status) => (
-          <Column key={status} status={status} tasks={groups[status]} />
+          <Column key={status} status={status} tasks={groups[status]} onOpenTask={onOpenTask} />
         ))}
       </div>
     </div>

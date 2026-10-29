@@ -1,0 +1,139 @@
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { BOARD_QUERY_KEY, useBoard } from '../board/useBoard'
+import { TaskEditor } from './TaskEditor'
+import { NEW_TASK } from './useTaskParam'
+
+interface TaskDrawerProps {
+  /** `new` for the create form, otherwise the id of the task being edited. */
+  target: string
+  onClose: () => void
+}
+
+/**
+ * The side drawer (Precision style). Opens for a new task or an existing one, reads the task from
+ * the board query, and closes on Cancel, Escape or a successful save.
+ */
+export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
+  const queryClient = useQueryClient()
+  const board = useBoard()
+  const [reloads, setReloads] = useState(0)
+  const [conflict, setConflict] = useState(false)
+  const isNew = target === NEW_TASK
+
+  const knownTags = [...new Set((board.data ?? []).flatMap((task) => task.tags))].sort()
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') onClose()
+  }
+
+  // Another tab saved first: refetch so the drawer shows the latest version, and remount the form on it.
+  async function reloadAfterConflict() {
+    await queryClient.invalidateQueries({ queryKey: BOARD_QUERY_KEY })
+    setConflict(true)
+    setReloads((count) => count + 1)
+  }
+
+  if (isNew) {
+    return (
+      <Panel label="New task" onKeyDown={onKeyDown}>
+        <TaskEditor key={reloads} knownTags={knownTags} onDone={onClose} onConflict={reloadAfterConflict} onCancel={onClose} />
+      </Panel>
+    )
+  }
+
+  if (board.isPending) return null
+
+  if (board.isError) {
+    return (
+      <Panel label="Edit task" onKeyDown={onKeyDown}>
+        <Notice role="alert">Couldn&apos;t load this task. Close and try again.</Notice>
+        <CloseButton onClose={onClose} />
+      </Panel>
+    )
+  }
+
+  const task = board.data.find((candidate) => candidate.id === target)
+  if (!task) {
+    return (
+      <Panel label="Edit task" onKeyDown={onKeyDown}>
+        <Notice role="status">This task no longer exists. It may have been deleted.</Notice>
+        <CloseButton onClose={onClose} />
+      </Panel>
+    )
+  }
+
+  return (
+    <Panel label="Edit task" onKeyDown={onKeyDown}>
+      {conflict && (
+        <Notice role="status" tone="amber">
+          This task was changed in another tab, so this drawer now shows the latest version. Your edits were not
+          saved; make them again if you still need them.
+        </Notice>
+      )}
+      <TaskEditor
+        key={reloads}
+        task={task}
+        knownTags={knownTags}
+        onDone={onClose}
+        onConflict={reloadAfterConflict}
+        onCancel={onClose}
+      />
+    </Panel>
+  )
+}
+
+function Panel({
+  label,
+  onKeyDown,
+  children,
+}: {
+  label: string
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+  children: ReactNode
+}) {
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end" onKeyDown={onKeyDown}>
+      <div aria-hidden="true" className="absolute inset-0 bg-pc-ink/20" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className="relative flex h-full w-full max-w-lg flex-col bg-pc-surface shadow-xl"
+      >
+        <header className="border-b border-pc-line px-5 py-3">
+          <h2 className="text-sm font-semibold text-pc-ink">{label}</h2>
+        </header>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function Notice({ role, tone, children }: { role: 'status' | 'alert'; tone?: 'amber'; children: ReactNode }) {
+  const style =
+    tone === 'amber'
+      ? 'border-amber-300 bg-amber-50 text-amber-900'
+      : role === 'alert'
+        ? 'border-pc-danger/40 bg-pc-surface text-pc-danger'
+        : 'border-pc-line bg-pc-canvas text-pc-ink'
+  return (
+    <p role={role} className={`mx-5 mt-4 rounded-md border px-3 py-2 text-[13px] ${style}`}>
+      {children}
+    </p>
+  )
+}
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="px-5 py-3">
+      <button
+        type="button"
+        onClick={onClose}
+        className="rounded-md border border-pc-line-strong px-3 py-1.5 text-[13px] text-pc-ink hover:bg-pc-canvas focus-visible:outline-2 focus-visible:outline-pc-accent"
+      >
+        Close
+      </button>
+    </div>
+  )
+}

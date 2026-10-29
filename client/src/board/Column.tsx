@@ -8,9 +8,10 @@ import { TaskCard } from './TaskCard'
 interface ColumnProps {
   status: Status
   tasks: Task[]
+  onOpenTask: (id: string) => void
 }
 
-export function Column({ status, tasks }: ColumnProps) {
+export function Column({ status, tasks, onOpenTask }: ColumnProps) {
   const label = STATUS_LABEL[status]
   const headingId = `column-${status}`
   const [adding, setAdding] = useState(false)
@@ -45,7 +46,7 @@ export function Column({ status, tasks }: ColumnProps) {
       ) : (
         <ul className="flex flex-col gap-2 p-2">
           {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} />
+            <TaskCard key={task.id} task={task} onOpen={onOpenTask} />
           ))}
         </ul>
       )}
