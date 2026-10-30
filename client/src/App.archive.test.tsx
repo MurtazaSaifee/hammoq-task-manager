@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from './App'
 import { fakeApi } from './test/msw'
@@ -117,7 +117,7 @@ describe('delete and restore', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Delete Scrap idea' }))
     expect(await within(await column('To do')).findByText(/nothing to do yet/i)).toBeInTheDocument()
-    expect(await screen.findByText(/deleted "scrap idea"/i)).toBeInTheDocument()
+    expect(await screen.findByText('Moved "Scrap idea" to Trash')).toBeInTheDocument()
 
     await undo(user)
     expect(await within(await column('To do')).findByText('Scrap idea')).toBeInTheDocument()
@@ -193,5 +193,95 @@ describe('views', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Trash' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New task' })).not.toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).get('view')).toBe('trash')
+  })
+})
+
+describe('stacked toasts', () => {
+  const archive = async (user: UserEvent, title: string) => {
+    await user.click(await screen.findByRole('button', { name: `Archive ${title}` }))
+    await screen.findByText(`Archived "${title}"`)
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows a toast for each action, newest at the bottom, with its own Undo', async () => {
+    fakeApi.seed([
+      { title: 'Alpha', status: 'todo' },
+      { title: 'Bravo', status: 'todo' },
+    ])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await archive(user, 'Alpha')
+    await archive(user, 'Bravo')
+
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2)
+    expect(screen.getAllByText(/^Archived "/).map((node) => node.textContent)).toEqual([
+      'Archived "Alpha"',
+      'Archived "Bravo"',
+    ])
+
+    // Undo on the older toast restores only its task; the newer toast keeps its own Undo.
+    await user.click(screen.getAllByRole('button', { name: 'Undo' })[0]!)
+    expect(await within(await column('To do')).findByText('Alpha')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+    expect(screen.getByText('Archived "Bravo"')).toBeInTheDocument()
+  })
+
+  it('keeps at most three toasts, dropping the oldest', async () => {
+    fakeApi.seed([
+      { title: 'Alpha', status: 'todo' },
+      { title: 'Bravo', status: 'todo' },
+      { title: 'Charlie', status: 'todo' },
+      { title: 'Delta', status: 'todo' },
+    ])
+    const user = userEvent.setup()
+    render(<App />)
+
+    for (const title of ['Alpha', 'Bravo', 'Charlie', 'Delta']) await archive(user, title)
+
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(3)
+    expect(screen.queryByText('Archived "Alpha"')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/^Archived "/).map((node) => node.textContent)).toEqual([
+      'Archived "Bravo"',
+      'Archived "Charlie"',
+      'Archived "Delta"',
+    ])
+  })
+
+  it('closes one toast with its own dismiss button and leaves the others', async () => {
+    fakeApi.seed([
+      { title: 'Alpha', status: 'todo' },
+      { title: 'Bravo', status: 'todo' },
+    ])
+    const user = userEvent.setup()
+    render(<App />)
+
+    await archive(user, 'Alpha')
+    await archive(user, 'Bravo')
+    await user.click(screen.getAllByRole('button', { name: 'Dismiss' })[0]!)
+
+    expect(screen.queryByText('Archived "Alpha"')).not.toBeInTheDocument()
+    expect(screen.getByText('Archived "Bravo"')).toBeInTheDocument()
+  })
+
+  it('each toast leaves on its own timer, so a newer toast does not extend an older one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fakeApi.seed([
+      { title: 'Alpha', status: 'todo' },
+      { title: 'Bravo', status: 'todo' },
+    ])
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(<App />)
+
+    await archive(user, 'Alpha')
+    act(() => vi.advanceTimersByTime(4000))
+    await archive(user, 'Bravo')
+    act(() => vi.advanceTimersByTime(3000))
+
+    expect(screen.queryByText('Archived "Alpha"')).not.toBeInTheDocument()
+    expect(screen.getByText('Archived "Bravo"')).toBeInTheDocument()
   })
 })

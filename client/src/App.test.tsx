@@ -161,10 +161,71 @@ describe('quick add', () => {
     await user.click(within(todo).getByRole('button', { name: 'Add task to To do' }))
     await user.type(within(todo).getByRole('textbox', { name: 'Task title' }), 'Will fail{Enter}')
 
-    expect(await within(todo).findByRole('alert')).toHaveTextContent(
-      'Something went wrong. Please try again.',
-    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.')
     expect(titlesIn(todo)).toEqual([])
+  })
+
+  it('gives the typed title back when the save fails, so it can be retried', async () => {
+    const user = userEvent.setup()
+    mswServer.use(
+      http.post('/api/tasks', () =>
+        HttpResponse.json(
+          { error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } },
+          { status: 500 },
+        ),
+      ),
+    )
+    render(<App />)
+
+    const todo = await column('To do')
+    await user.click(within(todo).getByRole('button', { name: 'Add task to To do' }))
+    await user.type(within(todo).getByRole('textbox', { name: 'Task title' }), 'Retry me{Enter}')
+
+    await screen.findByRole('alert')
+    expect(within(todo).getByRole('textbox', { name: 'Task title' })).toHaveValue('Retry me')
+    expect(titlesIn(todo)).toEqual([])
+  })
+})
+
+describe('quick add feedback while saving', () => {
+  it('clears the field and shows the card at the top of its column before the server answers', async () => {
+    fakeApi.seed([{ title: 'Older', status: 'todo' }])
+    const user = userEvent.setup()
+    const release = fakeApi.holdCreates()
+    render(<App />)
+
+    const todo = await column('To do')
+    await user.click(within(todo).getByRole('button', { name: 'Add task to To do' }))
+    const input = within(todo).getByRole('textbox', { name: 'Task title' })
+    await user.type(input, 'Fresh{Enter}')
+
+    expect(input).toHaveValue('')
+    expect(await within(todo).findByText('Fresh')).toBeInTheDocument()
+    expect(titlesIn(todo)).toEqual(['Fresh', 'Older'])
+    expect(fakeApi.tasks().map((t) => t.title)).toEqual(['Older'])
+
+    release()
+    await waitFor(() => expect(fakeApi.tasks().map((t) => t.title).sort()).toEqual(['Fresh', 'Older']))
+    expect(titlesIn(todo)).toEqual(['Fresh', 'Older'])
+  })
+
+  it('does not send the same title twice while the first save is in flight', async () => {
+    const user = userEvent.setup()
+    const release = fakeApi.holdCreates()
+    render(<App />)
+
+    const todo = await column('To do')
+    await user.click(within(todo).getByRole('button', { name: 'Add task to To do' }))
+    const input = within(todo).getByRole('textbox', { name: 'Task title' })
+    await user.type(input, 'Once{Enter}')
+    await within(todo).findByText('Once')
+    await user.type(input, 'Once{Enter}')
+    release()
+
+    await waitFor(() => expect(fakeApi.tasks()).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(fakeApi.tasks()).toHaveLength(1)
+    expect(titlesIn(todo)).toEqual(['Once'])
   })
 })
 

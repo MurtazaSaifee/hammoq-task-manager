@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Task } from '@task-manager/shared'
 import { taskKeys } from '../api/queryKeys'
-import { useBoard } from '../board/useBoard'
+import { isProvisional, useBoard } from '../board/useBoard'
 import { useTaskActions } from '../views/useTaskActions'
 import { TaskEditor } from './TaskEditor'
 import { NEW_TASK } from './useTaskParam'
@@ -15,13 +15,18 @@ interface TaskDrawerProps {
 
 /**
  * The side drawer (Precision style). Opens for a new task or an existing one, reads the task from
- * the board query, and closes on Cancel, Escape or a successful save.
+ * the board query, and closes on Cancel, Escape, the backdrop or a successful save. A form with
+ * unsaved changes asks before it closes ("Discard changes?").
  */
 export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   const queryClient = useQueryClient()
   const board = useBoard()
   const [reloads, setReloads] = useState(0)
   const [conflict, setConflict] = useState(false)
+  // Whether the open form differs from what was loaded. TaskEditor reports it.
+  const [dirty, setDirtyState] = useState(false)
+  // True once a close was asked for on a changed form. Esc (or Discard) then closes without saving.
+  const [askingDiscard, setAskingDiscard] = useState(false)
   const actions = useTaskActions()
   const isNew = target === NEW_TASK
 
@@ -46,14 +51,28 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
     ),
   ].sort()
 
+  const reportDirty = useCallback((value: boolean) => {
+    setDirtyState(value)
+    if (!value) setAskingDiscard(false)
+  }, [])
+
+  /**
+   * Esc, Cancel and the backdrop. A form with no changes closes at once. A form with changes asks first,
+   * and asking again (a second Esc) discards.
+   */
+  const requestClose = useCallback(() => {
+    if (dirty && !askingDiscard) setAskingDiscard(true)
+    else onClose()
+  }, [dirty, askingDiscard, onClose])
+
   // Escape closes the drawer wherever focus is, including the fields inside it (ticket 09).
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') requestClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [requestClose])
 
   // Another tab saved first: refetch so the drawer shows the latest version, and remount the form on it.
   async function reloadAfterConflict() {
@@ -62,10 +81,25 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
     setReloads((count) => count + 1)
   }
 
+  const editor = (task: Task | undefined) => (
+    <TaskEditor
+      key={reloads}
+      task={task}
+      knownTags={knownTags}
+      onDone={onClose}
+      onConflict={reloadAfterConflict}
+      onRequestClose={requestClose}
+      onDiscard={onClose}
+      onDirtyChange={reportDirty}
+      askingDiscard={askingDiscard && dirty}
+      onKeepEditing={() => setAskingDiscard(false)}
+    />
+  )
+
   if (isNew) {
     return (
-      <Panel label="New task">
-        <TaskEditor key={reloads} knownTags={knownTags} onDone={onClose} onConflict={reloadAfterConflict} onCancel={onClose} />
+      <Panel label="New task" onBackdropClick={requestClose}>
+        {editor(undefined)}
       </Panel>
     )
   }
@@ -74,8 +108,17 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 
   if (board.isError) {
     return (
-      <Panel label="Edit task">
+      <Panel label="Edit task" onBackdropClick={requestClose}>
         <Notice role="alert">Couldn&apos;t load this task. Close and try again.</Notice>
+        <CloseButton onClose={onClose} />
+      </Panel>
+    )
+  }
+
+  if (isProvisional(target)) {
+    return (
+      <Panel label="Edit task" onBackdropClick={requestClose}>
+        <Notice role="status">This task is still being saved. Close and open it again in a moment.</Notice>
         <CloseButton onClose={onClose} />
       </Panel>
     )
@@ -84,7 +127,7 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   const task = board.data.find((candidate) => candidate.id === target)
   if (!task) {
     return (
-      <Panel label="Edit task">
+      <Panel label="Edit task" onBackdropClick={requestClose}>
         <Notice role="status">This task no longer exists. It may have been deleted.</Notice>
         <CloseButton onClose={onClose} />
       </Panel>
@@ -115,21 +158,14 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
   )
 
   return (
-    <Panel label="Edit task" actions={headerActions}>
+    <Panel label="Edit task" actions={headerActions} onBackdropClick={requestClose}>
       {conflict && (
         <Notice role="status" tone="amber">
           This task was changed in another tab, so this drawer now shows the latest version. Your edits were not
           saved; make them again if you still need them.
         </Notice>
       )}
-      <TaskEditor
-        key={reloads}
-        task={task}
-        knownTags={knownTags}
-        onDone={onClose}
-        onConflict={reloadAfterConflict}
-        onCancel={onClose}
-      />
+      {editor(task)}
     </Panel>
   )
 }
@@ -137,15 +173,17 @@ export function TaskDrawer({ target, onClose }: TaskDrawerProps) {
 function Panel({
   label,
   actions,
+  onBackdropClick,
   children,
 }: {
   label: string
   actions?: ReactNode
+  onBackdropClick: () => void
   children: ReactNode
 }) {
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      <div aria-hidden="true" className="absolute inset-0 bg-pc-ink/20" />
+      <div aria-hidden="true" onClick={onBackdropClick} className="absolute inset-0 bg-pc-ink/20" />
       <div
         role="dialog"
         aria-modal="true"
