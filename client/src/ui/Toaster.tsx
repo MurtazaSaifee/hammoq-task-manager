@@ -24,22 +24,35 @@ const ToastContext = createContext<ToastApi | null>(null)
 /** How long each tone stays up. Errors stay longer so they can be read. */
 const DISMISS_AFTER_MS = { info: 6000, error: 9000 } as const
 
-/** Shows one message at a time, at the bottom of the screen. A new message replaces the old one. */
+/** The most toasts on screen at once. A fourth one pushes out the oldest. */
+const MAX_TOASTS = 3
+
+/**
+ * Shows up to three messages at the bottom of the screen, newest at the bottom. Each one has its own
+ * timer, Undo and close button, so a second action does not replace the first one's Undo.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<ToastState | null>(null)
+  const [toasts, setToasts] = useState<ToastState[]>([])
   const lastId = useRef(0)
 
   const show = useCallback((input: ToastInput) => {
     lastId.current += 1
-    setToast({ ...input, id: lastId.current })
+    const toast: ToastState = { ...input, id: lastId.current }
+    setToasts((current) => [...current, toast].slice(-MAX_TOASTS))
   }, [])
-  const dismiss = useCallback(() => setToast(null), [])
+  const dismiss = useCallback((id: number) => setToasts((current) => current.filter((t) => t.id !== id)), [])
   const api = useMemo(() => ({ show }), [show])
 
   return (
     <ToastContext.Provider value={api}>
       {children}
-      {toast && <ToastView key={toast.id} toast={toast} onDismiss={dismiss} />}
+      {toasts.length > 0 && (
+        <div className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md flex-col gap-2 md:inset-x-auto md:bottom-6 md:left-20 md:right-6">
+          {toasts.map((toast) => (
+            <ToastView key={toast.id} toast={toast} onDismiss={dismiss} />
+          ))}
+        </div>
+      )}
     </ToastContext.Provider>
   )
 }
@@ -51,19 +64,21 @@ export function useToast(): ToastApi {
   return api
 }
 
-function ToastView({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void }) {
+function ToastView({ toast, onDismiss }: { toast: ToastState; onDismiss: (id: number) => void }) {
+  const { id } = toast
   const tone = toast.tone ?? 'info'
 
+  // The timer starts when this toast appears and belongs to it alone.
   useEffect(() => {
-    const timer = window.setTimeout(onDismiss, DISMISS_AFTER_MS[tone])
+    const timer = window.setTimeout(() => onDismiss(id), DISMISS_AFTER_MS[tone])
     return () => window.clearTimeout(timer)
-  }, [tone, onDismiss])
+  }, [id, tone, onDismiss])
 
   const { action } = toast
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}
-      className={`fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md items-center gap-3 rounded-lg border px-4 py-2.5 text-[13px] shadow-lg md:inset-x-auto md:bottom-6 md:left-20 md:right-6 ${
+      className={`flex items-center gap-3 rounded-lg border px-4 py-2.5 text-[13px] shadow-lg ${
         tone === 'error' ? 'border-pc-danger/40 bg-pc-surface text-pc-danger' : 'border-pc-line bg-pc-ink text-pc-surface'
       }`}
     >
@@ -72,7 +87,7 @@ function ToastView({ toast, onDismiss }: { toast: ToastState; onDismiss: () => v
         <button
           type="button"
           onClick={() => {
-            onDismiss()
+            onDismiss(id)
             void action.run()
           }}
           className="shrink-0 rounded-md px-2 py-1 font-semibold underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-pc-accent"
@@ -83,7 +98,7 @@ function ToastView({ toast, onDismiss }: { toast: ToastState; onDismiss: () => v
       <button
         type="button"
         aria-label="Dismiss"
-        onClick={onDismiss}
+        onClick={() => onDismiss(id)}
         className="shrink-0 rounded-md px-1.5 py-0.5 leading-none opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-pc-accent"
       >
         ×

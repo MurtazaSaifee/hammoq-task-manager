@@ -64,7 +64,7 @@ export function useTaskActions() {
       return attempt(async () => {
         await trashTask(task.id)
         toast.show({
-          text: `Deleted "${task.title}"`,
+          text: `Moved "${task.title}" to Trash`,
           action: { label: 'Undo', run: () => attempt(() => restoreTask(task.id)) },
         })
       })
