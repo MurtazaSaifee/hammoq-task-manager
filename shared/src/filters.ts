@@ -3,7 +3,7 @@ import type { Priority, Task } from './task'
 
 /**
  * Due-date filter buckets (user stories 51 and 53). Only one bucket applies at a time.
- * - overdue: due before today
+ * - overdue: due before today, and not done (a finished task is never overdue)
  * - today: due today
  * - this_week: due from today up to and including the Sunday that ends the ISO week (Monday start)
  * - no_date: no due date
@@ -24,7 +24,7 @@ export interface TaskFilters {
 export const EMPTY_FILTERS: TaskFilters = { query: '', priorities: [], tags: [], due: null }
 
 /** The part of a task the filters look at. */
-export type FilterableTask = Pick<Task, 'title' | 'description' | 'priority' | 'tags' | 'dueDate'>
+export type FilterableTask = Pick<Task, 'title' | 'description' | 'priority' | 'tags' | 'dueDate' | 'status'>
 
 /** True when any filter narrows the board. A blank search does not narrow it. */
 export function hasActiveFilters(filters: TaskFilters): boolean {
@@ -43,7 +43,7 @@ export function matchesFilters(task: FilterableTask, filters: TaskFilters, today
     matchesQuery(task, filters.query) &&
     (filters.priorities.length === 0 || filters.priorities.includes(task.priority)) &&
     (filters.tags.length === 0 || filters.tags.some((tag) => task.tags.includes(tag))) &&
-    (filters.due === null || matchesDue(task.dueDate, filters.due, today))
+    (filters.due === null || matchesDue(task, filters.due, today))
   )
 }
 
@@ -53,13 +53,14 @@ function matchesQuery(task: FilterableTask, query: string): boolean {
   return task.title.toLowerCase().includes(needle) || task.description.toLowerCase().includes(needle)
 }
 
-function matchesDue(dueDate: string | null, due: DueFilter, today: string): boolean {
+function matchesDue(task: Pick<FilterableTask, 'status' | 'dueDate'>, due: DueFilter, today: string): boolean {
+  const { dueDate, status } = task
   if (due === 'no_date') return dueDate === null
   if (dueDate === null) return false
   // Calendar dates are YYYY-MM-DD, so string order is date order.
   switch (due) {
     case 'overdue':
-      return dueDate < today
+      return status !== 'done' && dueDate < today
     case 'today':
       return dueDate === today
     case 'this_week':
