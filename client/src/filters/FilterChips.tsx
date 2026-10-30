@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { PRIORITIES, type DueFilter, type Priority, type TaskFilters } from '@task-manager/shared'
 import { PRIORITY_LABEL } from '../board/labels'
-import { tagColor } from '../board/tagColor'
 import { useBoard } from '../board/useBoard'
 import { PriorityBars } from '../ui/PriorityBars'
+import { TagLabel } from './TagLabel'
 
 const DUE_OPTIONS: { value: DueFilter; label: string }[] = [
   { value: 'overdue', label: 'Overdue' },
@@ -64,9 +64,10 @@ export function FilterChips({ filters, onChange }: FilterChipsProps) {
               key={tag}
               pressed={filters.tags.includes(tag)}
               onClick={() => onChange({ ...filters, tags: toggle(filters.tags, tag) })}
+              // Long tags are cut short on the chip, so the full tag is the name and the tooltip.
+              name={tag}
             >
-              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: tagColor(tag) }} />
-              {tag}
+              <TagLabel tag={tag} />
             </Chip>
           ))}
         </ChipGroup>
@@ -86,13 +87,24 @@ function ChipGroup({ label, children }: { label: string; children: ReactNode }) 
   )
 }
 
-function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
+interface ChipProps {
+  pressed: boolean
+  onClick: () => void
+  children: ReactNode
+  /** Set for a tag: the full tag becomes the accessible name and the tooltip, since the label may be cut short. */
+  name?: string
+}
+
+/** A filter chip. Its label never wraps; a tag chip shows the full tag as its tooltip. */
+function Chip({ pressed, onClick, children, name }: ChipProps) {
   return (
     <button
       type="button"
       aria-pressed={pressed}
+      aria-label={name}
+      title={name}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] focus-visible:outline-2 focus-visible:outline-pc-accent ${
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[12px] focus-visible:outline-2 focus-visible:outline-pc-accent ${
         pressed
           ? 'border-pc-accent bg-pc-accent-soft text-pc-accent'
           : 'border-pc-line bg-pc-surface text-pc-ink hover:border-pc-line-strong'

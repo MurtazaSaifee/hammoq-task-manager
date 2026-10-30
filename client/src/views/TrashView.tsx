@@ -1,42 +1,52 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Task } from '@task-manager/shared'
-import { STATUS_LABEL } from '../board/labels'
+import { EMPTY_FILTERS, hasActiveFilters, matchesFilters, type Task } from '@task-manager/shared'
+import { SearchField } from '../filters/SearchField'
+import { useSearchShortcut } from '../filters/useSearchShortcut'
 import { EmptyState, ROW_BUTTON, ViewHeading, ViewStatus } from './shared'
+import { TaskRow } from './TaskRow'
+import { useListSearch } from './useListSearch'
 import { useTaskActions } from './useTaskActions'
 import { useTasksView } from './useTasksView'
 
-/** Deleted tasks. Restore brings a task back to the top of its column (or to the Archive, if it was archived). */
-export function TrashView() {
+/**
+ * Deleted tasks. Restore brings a task back to the top of its column (or to the Archive, if it was archived).
+ * Search filters them by title and notes, using the same `q` as the board.
+ */
+export function TrashView({ today }: { today: string }) {
   const trash = useTasksView('trash')
   const actions = useTaskActions()
   const [confirming, setConfirming] = useState<Task | null>(null)
-  const tasks = trash.data ?? []
+  const [query, setQuery] = useListSearch()
+  const searchRef = useRef<HTMLInputElement>(null)
+  useSearchShortcut(searchRef, true)
+
+  const all = trash.data ?? []
+  const filter = { ...EMPTY_FILTERS, query }
+  const tasks = all.filter((task) => matchesFilters(task, filter, today))
+  const searching = hasActiveFilters(filter)
 
   return (
     <section>
       <ViewHeading
         title="Trash"
-        count={trash.data?.length}
+        count={trash.data && (searching ? tasks.length : all.length)}
         description="Deleted tasks wait here until you restore them or delete them forever."
       />
+      <div className="mb-4">
+        <SearchField value={query} onChange={setQuery} inputRef={searchRef} />
+      </div>
       <ViewStatus
         isPending={trash.isPending}
         isError={trash.isError}
         loading="Loading the trash…"
         failed="Couldn't load the trash. Refresh the page to try again."
       />
-      {trash.data && tasks.length === 0 && <EmptyState>Trash is empty. Nothing to restore or delete.</EmptyState>}
+      {trash.data && all.length === 0 && <EmptyState>Trash is empty. Nothing to restore or delete.</EmptyState>}
+      {all.length > 0 && tasks.length === 0 && <EmptyState>No tasks match your search.</EmptyState>}
       {tasks.length > 0 && (
         <ul aria-label="Trashed tasks" className="flex flex-col gap-2">
           {tasks.map((task) => (
-            <li
-              key={task.id}
-              className="flex items-center gap-3 rounded-md border border-pc-line bg-pc-surface px-3 py-2.5 text-[13px] text-pc-ink"
-            >
-              <span data-task-title className="min-w-0 flex-1 break-words">
-                {task.title}
-              </span>
-              <span className="shrink-0 text-[12px] text-pc-muted">{STATUS_LABEL[task.status]}</span>
+            <TaskRow key={task.id} task={task} today={today}>
               <button
                 type="button"
                 aria-label={`Restore ${task.title}`}
@@ -53,7 +63,7 @@ export function TrashView() {
               >
                 Delete forever
               </button>
-            </li>
+            </TaskRow>
           ))}
         </ul>
       )}

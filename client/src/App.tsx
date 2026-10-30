@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { toCalendarDate, type TaskView } from '@task-manager/shared'
+import { toCalendarDate, type TaskFilters, type TaskView } from '@task-manager/shared'
 import { Board } from './board/Board'
 import { TaskDrawer } from './drawer/TaskDrawer'
 import { useTaskParam } from './drawer/useTaskParam'
 import { FilterChips } from './filters/FilterChips'
 import { SearchField } from './filters/SearchField'
 import { useBoardFilters } from './filters/useBoardFilters'
-import { isCommandKShortcut, isNewTaskShortcut, isSlashShortcut, isTypingTarget } from './shortcuts/keys'
+import { isNewTaskShortcut, isTypingTarget } from './shortcuts/keys'
+import { useSearchShortcut } from './filters/useSearchShortcut'
 import { ToastProvider } from './ui/Toaster'
 import { ArchiveView } from './views/ArchiveView'
 import { TrashView } from './views/TrashView'
@@ -36,7 +37,7 @@ export function App({ today }: AppProps = {}) {
 }
 
 /** The view switch, and the one view on screen: the board, the Archive or the Trash. */
-function AppShell({ today }: AppProps) {
+function AppShell({ today: todayOverride }: AppProps) {
   const { view, setView } = useTaskView()
   // The open drawer belongs to the board, so the shell owns it: `C` and the phone's New tab use it from any view.
   const { target, openTask, openNew, close } = useTaskParam()
@@ -50,6 +51,9 @@ function AppShell({ today }: AppProps) {
     archive: archive.data?.length,
     trash: trash.data?.length,
   }
+
+  // The calendar date the due labels are computed against: the prop in tests, otherwise the browser's date.
+  const today = todayOverride ?? toCalendarDate(new Date())
 
   // New task from any view: switch to the board, then open the drawer on a new task.
   const startNewTask = useCallback(() => {
@@ -75,10 +79,10 @@ function AppShell({ today }: AppProps) {
       <ViewNav view={view} counts={counts} onChange={setView} onNew={startNewTask} />
       <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 md:px-6 md:pb-6">
         {view === 'board' && (
-          <BoardPage today={today} target={target} openTask={openTask} openNew={openNew} close={close} />
+          <BoardPage today={todayOverride} target={target} openTask={openTask} openNew={openNew} close={close} />
         )}
-        {view === 'archive' && <ArchiveView />}
-        {view === 'trash' && <TrashView />}
+        {view === 'archive' && <ArchiveView today={today} />}
+        {view === 'trash' && <TrashView today={today} />}
       </main>
     </div>
   )
@@ -93,23 +97,22 @@ interface BoardPageProps extends AppProps {
   close: () => void
 }
 
+/** How many chip filters are on: each selected priority, each selected tag, and the due bucket. Search is not a chip. */
+function activeFilterCount(filters: TaskFilters): number {
+  return filters.priorities.length + filters.tags.length + (filters.due === null ? 0 : 1)
+}
+
 function BoardPage({ today: todayOverride, target, openTask, openNew, close }: BoardPageProps) {
   const { filters, setFilters, clearFilters } = useBoardFilters()
   const today = todayOverride ?? toCalendarDate(new Date())
   const searchRef = useRef<HTMLInputElement>(null)
+  // Phones start with the chips folded away. Desktop ignores this and always shows them.
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   // `/` and Cmd/Ctrl+K focus search. Off while the drawer is open, so search behind the overlay is never focused.
-  useEffect(() => {
-    if (target !== null) return
-    function onKeyDown(event: KeyboardEvent) {
-      const wantsSearch = isCommandKShortcut(event) || (!isTypingTarget(event.target) && isSlashShortcut(event))
-      if (!wantsSearch) return
-      event.preventDefault()
-      searchRef.current?.focus()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [target])
+  useSearchShortcut(searchRef, target === null)
+
+  const activeCount = activeFilterCount(filters)
 
   return (
     <>
@@ -120,6 +123,22 @@ function BoardPage({ today: todayOverride, target, openTask, openNew, close }: B
           onChange={(query) => setFilters({ ...filters, query })}
           inputRef={searchRef}
         />
+        {/* Phones only: the chips fold away behind this button. Desktop always shows them. */}
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="board-filters"
+          aria-label={activeCount > 0 ? `Filters, ${activeCount} active` : 'Filters'}
+          onClick={() => setFiltersOpen((open) => !open)}
+          className="flex shrink-0 items-center gap-1.5 rounded-md border border-pc-line-strong bg-pc-surface px-2.5 py-1.5 text-[13px] text-pc-ink hover:bg-pc-canvas focus-visible:outline-2 focus-visible:outline-pc-accent md:hidden"
+        >
+          Filters
+          {activeCount > 0 && (
+            <span aria-hidden="true" className="rounded-full bg-pc-accent px-1.5 text-[11px] tabular-nums text-pc-surface">
+              {activeCount}
+            </span>
+          )}
+        </button>
         <button
           type="button"
           onClick={openNew}
@@ -131,7 +150,7 @@ function BoardPage({ today: todayOverride, target, openTask, openNew, close }: B
           </kbd>
         </button>
       </div>
-      <div className="mb-4">
+      <div id="board-filters" className={filtersOpen ? 'mb-4' : 'mb-4 hidden md:block'}>
         <FilterChips filters={filters} onChange={setFilters} />
       </div>
       <Board onOpenTask={openTask} filters={filters} today={today} onClearFilters={clearFilters} />
