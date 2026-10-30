@@ -7,6 +7,7 @@ import { RepeatIcon } from '../ui/RepeatIcon'
 import { ArchiveIcon, TrashIcon } from '../ui/icons'
 import { useTaskActions } from '../views/useTaskActions'
 import { tagColor } from './tagColor'
+import { isProvisional } from './useBoard'
 
 const FRAME = 'rounded-md border border-pc-line bg-pc-surface text-[13px] text-pc-ink'
 const FACE = 'flex min-w-0 flex-1 flex-col gap-1.5 rounded-md px-3 py-2 text-left'
@@ -98,49 +99,57 @@ const ICON_GROUP =
  * One task in a column. The li stays the list item. The button is the drag handle and the open
  * control: dnd-kit's listeners and attributes go on it, so it takes focus and the keyboard, mouse
  * and touch drags. A click without a drag opens the drawer. Archive and Delete sit in the corner.
+ *
+ * A card still being saved has no server id yet. It cannot be dragged, archived or deleted, so it is
+ * dimmed and marked busy, with no Archive or Delete buttons. Opening it still works.
  */
 export function TaskCard({ task, today, onOpen }: TaskCardProps) {
   const actions = useTaskActions()
+  const saving = isProvisional(task.id)
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
+    disabled: saving,
   })
 
   return (
     <li
       ref={setNodeRef}
+      aria-busy={saving || undefined}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`${FRAME} group relative flex hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}`}
+      className={`${FRAME} group relative flex hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}${saving ? ' opacity-60' : ''}`}
     >
       <button
         type="button"
         {...attributes}
         {...listeners}
         onClick={() => onOpen(task.id)}
-        className={`${FACE} cursor-grab touch-manipulation focus-visible:outline-2 focus-visible:outline-pc-accent`}
+        className={`${FACE} ${saving ? 'cursor-pointer' : 'cursor-grab'} touch-manipulation focus-visible:outline-2 focus-visible:outline-pc-accent`}
       >
         <CardFace task={task} today={today} />
       </button>
 
-      <div className={ICON_GROUP}>
-        <button
-          type="button"
-          aria-label={`Archive ${task.title}`}
-          title="Archive"
-          onClick={() => void actions.archive(task)}
-          className={ICON_BUTTON}
-        >
-          <ArchiveIcon />
-        </button>
-        <button
-          type="button"
-          aria-label={`Delete ${task.title}`}
-          title="Delete"
-          onClick={() => void actions.trash(task)}
-          className={ICON_BUTTON}
-        >
-          <TrashIcon />
-        </button>
-      </div>
+      {!saving && (
+        <div className={ICON_GROUP}>
+          <button
+            type="button"
+            aria-label={`Archive ${task.title}`}
+            title="Archive"
+            onClick={() => void actions.archive(task)}
+            className={ICON_BUTTON}
+          >
+            <ArchiveIcon />
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete ${task.title}`}
+            title="Delete"
+            onClick={() => void actions.trash(task)}
+            className={ICON_BUTTON}
+          >
+            <TrashIcon />
+          </button>
+        </div>
+      )}
     </li>
   )
 }
