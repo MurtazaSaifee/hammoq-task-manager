@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -11,6 +11,7 @@ import {
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type KeyboardCoordinateGetter,
 } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import {
@@ -24,26 +25,19 @@ import {
 import { usePrefersReducedMotion } from '../ui/usePrefersReducedMotion'
 import { useToast } from '../ui/Toaster'
 import { Column } from './Column'
+import { STATUS_LABEL } from './labels'
 import { CardBody } from './TaskCard'
-import { planMove } from './moves'
+import { columnOfInLayout, layoutOf, moveInLayout, planDrop, statusInLayout, type Layout } from './moves'
 import { useBoard, useMoveTask } from './useBoard'
 
 const MOVE_FAILED_MESSAGE = "Couldn't move the task. Your change was undone."
 
-function groupByStatus(tasks: Task[]): Record<Status, Task[]> {
-  const groups: Record<Status, Task[]> = { todo: [], in_progress: [], done: [] }
-  for (const task of tasks) groups[task.status].push(task)
-  return groups
-}
-
-function isStatus(id: string): id is Status {
-  return (STATUSES as readonly string[]).includes(id)
-}
-
-/** The column under a drag target. A column's id is its status; a card's id maps to its column. */
-function columnOf(tasks: Task[], overId: string): Status | null {
-  if (isStatus(overId)) return overId
-  return tasks.find((t) => t.id === overId)?.status ?? null
+/** A drag in progress. `layout` is where the card and every other card sit as the user drags. */
+interface DragState {
+  activeId: string
+  layout: Layout
+  /** The column under the pointer, or null when the drag is over no column. */
+  overStatus: Status | null
 }
 
 interface BoardProps {
@@ -54,20 +48,57 @@ interface BoardProps {
   onClearFilters: () => void
 }
 
+/** The column whose left edge is nearest the left edge of the phone scroller: the one in view. */
+function columnInView(scroller: HTMLElement): Status {
+  const left = scroller.getBoundingClientRect().left
+  let best: Status = STATUSES[0]
+  let bestDistance = Number.POSITIVE_INFINITY
+  for (const status of STATUSES) {
+    const column = scroller.querySelector<HTMLElement>(`[data-column="${status}"]`)
+    if (!column) continue
+    const distance = Math.abs(column.getBoundingClientRect().left - left)
+    if (distance < bestDistance) {
+      best = status
+      bestDistance = distance
+    }
+  }
+  return best
+}
+
 export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps) {
   const board = useBoard()
   const moveTask = useMoveTask()
-  const [activeId, setActiveId] = useState<string | null>(null)
-  const [overStatus, setOverStatus] = useState<Status | null>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  // Drag handlers read the latest drag from a ref, so a drop never acts on a render that is one event behind.
+  const dragRef = useRef<DragState | null>(null)
+  // A drop keeps its layout on screen until the server has answered (or refused) the move. The
+  // optimistic board update lands in the same window, so the card never flies back to its old column.
+  const [settling, setSettling] = useState<Layout | null>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [shownOnPhone, setShownOnPhone] = useState<Status>(STATUSES[0])
   const toast = useToast()
   const reduceMotion = usePrefersReducedMotion()
+
+  // Left and Right step the card to the next column (landing at its end). Up and Down reorder within
+  // the column, as dnd-kit's sortable rule does. dnd-kit's own rule would stall the second step: once
+  // the card has changed column, its own new rect is the nearest target to the right.
+  const coordinateGetter: KeyboardCoordinateGetter = (event, args) => {
+    if (event.code !== 'ArrowLeft' && event.code !== 'ArrowRight') return sortableKeyboardCoordinates(event, args)
+    event.preventDefault()
+    const current = dragRef.current
+    const from = current ? statusInLayout(current.layout, current.activeId) : null
+    if (!from) return undefined
+    const next = STATUSES[STATUSES.indexOf(from) + (event.code === 'ArrowRight' ? 1 : -1)]
+    const rect = next ? args.context.droppableRects.get(next) : undefined
+    return rect ? { x: rect.left, y: rect.top } : undefined
+  }
 
   const sensors = useSensors(
     // Mouse: a 5px drag, so a plain click on a card still opens it.
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
     // Touch: a 200ms press, so scrolling the board still works. Small finger wobble is tolerated.
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter }),
   )
 
   if (board.isPending) {
@@ -85,36 +116,72 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
   // when filters hide some cards. Only the rendering uses the visible subset.
   const tasks = board.data
   const visible = tasks.filter((task) => matchesFilters(task, filters, today))
-  const groups = groupByStatus(visible)
   const filtering = hasActiveFilters(filters)
   const hidden = tasks.length - visible.length
-  const activeTask = tasks.find((t) => t.id === activeId) ?? null
+  // What the columns show: the drag preview while dragging, the settling drop, or the board itself.
+  const layout: Layout = drag?.layout ?? settling ?? layoutOf(visible)
+  const byId = new Map(tasks.map((task) => [task.id, task]))
 
-  function endDrag() {
-    setActiveId(null)
-    setOverStatus(null)
+  /** A column's cards in the order the layout gives. A card shown in a column reads as that column's status. */
+  function columnTasks(status: Status): Task[] {
+    return layout[status].flatMap((id) => {
+      const task = byId.get(id)
+      if (!task) return []
+      return [task.status === status ? task : { ...task, status }]
+    })
+  }
+
+  const activeTask = drag ? byId.get(drag.activeId) : undefined
+  const activeStatus = drag ? statusInLayout(drag.layout, drag.activeId) : null
+
+  function updateDrag(next: DragState | null) {
+    dragRef.current = next
+    setDrag(next)
   }
 
   function handleDragStart(event: DragStartEvent) {
-    setActiveId(String(event.active.id))
+    updateDrag({ activeId: String(event.active.id), layout, overStatus: null })
   }
 
   function handleDragOver(event: DragOverEvent) {
-    setOverStatus(event.over ? columnOf(tasks, String(event.over.id)) : null)
+    const current = dragRef.current
+    if (!current) return
+    const overId = event.over ? String(event.over.id) : null
+    const nextLayout = overId === null ? current.layout : moveInLayout(current.layout, current.activeId, overId)
+    const overStatus = overId === null ? null : columnOfInLayout(current.layout, overId)
+    if (nextLayout === current.layout && overStatus === current.overStatus) return
+    updateDrag({ ...current, layout: nextLayout, overStatus })
   }
 
   function handleDragEnd(event: DragEndEvent) {
-    endDrag()
-    const { active, over } = event
-    if (!over) return
-    const targetStatus = columnOf(tasks, String(over.id))
-    if (!targetStatus) return
-    const plan = planMove(tasks, String(active.id), targetStatus, String(over.id))
+    const current = dragRef.current
+    updateDrag(null)
+    if (!current) return
+    const overId = event.over ? String(event.over.id) : null
+    const plan = planDrop(tasks, current.layout, current.activeId, overId)
     if (!plan) return
+    setSettling(current.layout)
     moveTask.mutate(
-      { taskId: String(active.id), move: plan.move, provisionalRank: plan.provisionalRank },
-      { onError: () => toast.show({ text: MOVE_FAILED_MESSAGE, tone: 'error' }) },
+      { taskId: current.activeId, move: plan.move, provisionalRank: plan.provisionalRank },
+      {
+        onError: () => toast.show({ text: MOVE_FAILED_MESSAGE, tone: 'error' }),
+        onSettled: () => setSettling((shown) => (shown === current.layout ? null : shown)),
+      },
     )
+  }
+
+  function showOnPhone(status: Status) {
+    setShownOnPhone(status)
+    const scroller = scrollerRef.current
+    const column = scroller?.querySelector<HTMLElement>(`[data-column="${status}"]`)
+    if (!scroller || !column) return
+    const left = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scroller.scrollLeft
+    scroller.scrollTo({ left, behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
+
+  function handleScroll() {
+    const scroller = scrollerRef.current
+    if (scroller) setShownOnPhone(columnInView(scroller))
   }
 
   return (
@@ -125,7 +192,7 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
-        onDragCancel={endDrag}
+        onDragCancel={() => updateDrag(null)}
       >
         <div className="flex flex-col gap-4">
           {tasks.length === 0 && (
@@ -146,15 +213,41 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
               </button>
             </p>
           )}
-          {/* Phones swipe between full-width columns; desktop shows all three side by side. */}
-          <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto md:grid md:snap-none md:grid-cols-3 md:overflow-visible">
+          {/* Phones show one column at a time, so a segmented switcher says where the other two are. Desktop shows all three. */}
+          <div
+            role="group"
+            aria-label="Show column"
+            className="grid grid-cols-3 gap-1 rounded-lg border border-pc-line bg-pc-surface p-1 md:hidden"
+          >
+            {STATUSES.map((status) => (
+              <button
+                key={status}
+                type="button"
+                aria-current={shownOnPhone === status ? 'true' : undefined}
+                onClick={() => showOnPhone(status)}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] focus-visible:outline-2 focus-visible:outline-pc-accent ${
+                  shownOnPhone === status ? 'bg-pc-accent-soft font-medium text-pc-accent' : 'text-pc-muted'
+                }`}
+              >
+                <span>{STATUS_LABEL[status]}</span>
+                <span className="tabular-nums text-[12px]">{layout[status].length}</span>
+              </button>
+            ))}
+          </div>
+          {/* Phones swipe between full-width columns; desktop shows all three side by side. The scrollbar is hidden, the switcher above replaces it. */}
+          <div
+            ref={scrollerRef}
+            onScroll={handleScroll}
+            className="flex snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:snap-none md:grid-cols-3 md:overflow-visible"
+          >
             {STATUSES.map((status) => (
               <Column
                 key={status}
                 status={status}
-                tasks={groups[status]}
+                tasks={columnTasks(status)}
                 filtering={filtering}
-                highlighted={overStatus === status}
+                boardEmpty={tasks.length === 0}
+                highlighted={drag?.overStatus === status}
                 today={today}
                 onOpenTask={onOpenTask}
               />
@@ -163,7 +256,9 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
         </div>
         {/* No drop animation when the user asks for less motion: the card lands at once. */}
         <DragOverlay dropAnimation={reduceMotion ? null : undefined}>
-          {activeTask ? <CardBody task={activeTask} today={today} lifted /> : null}
+          {activeTask && activeStatus ? (
+            <CardBody task={{ ...activeTask, status: activeStatus }} today={today} lifted />
+          ) : null}
         </DragOverlay>
       </DndContext>
     </>

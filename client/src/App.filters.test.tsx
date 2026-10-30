@@ -60,7 +60,7 @@ describe('search', () => {
 
     await user.type(await search(), 'milk')
 
-    expect(await within(await column('Done')).findByText('No tasks match these filters')).toBeInTheDocument()
+    expect(await within(await column('Done')).findByText('No tasks match these filters.')).toBeInTheDocument()
   })
 
   it('focuses search with / when nothing is being typed in', async () => {

@@ -9,7 +9,7 @@ import { useTaskActions } from '../views/useTaskActions'
 import { tagColor } from './tagColor'
 
 const FRAME = 'rounded-md border border-pc-line bg-pc-surface text-[13px] text-pc-ink'
-const FACE = 'flex w-full flex-col gap-1.5 rounded-md px-3 py-2 text-left'
+const FACE = 'flex min-w-0 flex-1 flex-col gap-1.5 rounded-md px-3 py-2 text-left'
 
 // ADR-0007: colour only where it means something. Overdue is danger red, due today is amber.
 const DUE_TONE_CLASS: Record<DueTone, string> = {
@@ -24,6 +24,8 @@ function CardFace({ task, today }: { task: Task; today: string }) {
   const total = task.subtasks.length
   const done = task.subtasks.filter((item) => item.done).length
   const due = task.dueDate ? dueLabel(task.dueDate, today) : null
+  // A finished task is not overdue or due today, so its date is neutral whatever the calendar says.
+  const finished = task.status === 'done'
   return (
     <>
       <span className="flex items-start gap-2">
@@ -42,7 +44,11 @@ function CardFace({ task, today }: { task: Task; today: string }) {
       {(task.dueDate || total > 0 || task.tags.length > 0) && (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-[12px] text-pc-muted">
           {due && task.dueDate && (
-            <time dateTime={task.dueDate} data-tone={due.tone} className={`tabular-nums ${DUE_TONE_CLASS[due.tone]}`}>
+            <time
+              dateTime={task.dueDate}
+              data-tone={finished ? 'neutral' : due.tone}
+              className={`tabular-nums ${finished ? '' : DUE_TONE_CLASS[due.tone]}`}
+            >
               {due.text}
             </time>
           )}
@@ -81,10 +87,17 @@ const ICON_BUTTON =
   'flex size-6 items-center justify-center rounded-md bg-pc-surface text-pc-muted hover:bg-pc-canvas hover:text-pc-ink focus-visible:outline-2 focus-visible:outline-pc-accent'
 
 /**
+ * The icon group is in flow on touch devices, beside the title. On a device that can hover it floats
+ * over the card's top-right corner, on a small surface backdrop, and shows on hover or focus, so the
+ * title keeps the full width of the card (ADR-0007).
+ */
+const ICON_GROUP =
+  'mt-1.5 mr-1.5 flex shrink-0 gap-1 transition-opacity can-hover:absolute can-hover:right-1.5 can-hover:top-1.5 can-hover:m-0 can-hover:rounded-md can-hover:bg-pc-surface can-hover:p-0.5 can-hover:opacity-0 can-hover:group-hover:opacity-100 can-hover:group-focus-within:opacity-100'
+
+/**
  * One task in a column. The li stays the list item. The button is the drag handle and the open
  * control: dnd-kit's listeners and attributes go on it, so it takes focus and the keyboard, mouse
- * and touch drags. A click without a drag opens the drawer. Archive and Delete sit in the corner
- * and show on hover or focus.
+ * and touch drags. A click without a drag opens the drawer. Archive and Delete sit in the corner.
  */
 export function TaskCard({ task, today, onOpen }: TaskCardProps) {
   const actions = useTaskActions()
@@ -96,20 +109,19 @@ export function TaskCard({ task, today, onOpen }: TaskCardProps) {
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`${FRAME} group relative hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}`}
+      className={`${FRAME} group relative flex hover:border-pc-line-strong${isDragging ? ' opacity-40' : ''}`}
     >
       <button
         type="button"
         {...attributes}
         {...listeners}
         onClick={() => onOpen(task.id)}
-        className={`${FACE} cursor-grab touch-manipulation pr-14 focus-visible:outline-2 focus-visible:outline-pc-accent`}
+        className={`${FACE} cursor-grab touch-manipulation focus-visible:outline-2 focus-visible:outline-pc-accent`}
       >
         <CardFace task={task} today={today} />
       </button>
 
-      {/* Always shown on phones (no hover there); on desktop they appear on hover or focus, as ADR-0007 says. */}
-      <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+      <div className={ICON_GROUP}>
         <button
           type="button"
           aria-label={`Archive ${task.title}`}
