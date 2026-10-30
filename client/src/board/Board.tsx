@@ -147,7 +147,13 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     const current = dragRef.current
     if (!current) return
     const overId = event.over ? String(event.over.id) : null
-    const nextLayout = overId === null ? current.layout : moveInLayout(current.layout, current.activeId, overId)
+    // Past the over card's midpoint means the card goes after it, as dnd-kit's multiple-containers example does.
+    const translated = event.active.rect.current.translated
+    const over = event.over
+    const placeAfter =
+      translated !== null && over !== null && translated.top + translated.height / 2 > over.rect.top + over.rect.height / 2
+    const nextLayout =
+      overId === null ? current.layout : moveInLayout(current.layout, current.activeId, overId, placeAfter)
     const overStatus = overId === null ? null : columnOfInLayout(current.layout, overId)
     if (nextLayout === current.layout && overStatus === current.overStatus) return
     updateDrag({ ...current, layout: nextLayout, overStatus })

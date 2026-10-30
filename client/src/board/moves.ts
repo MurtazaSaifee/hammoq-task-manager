@@ -36,11 +36,12 @@ export function columnOfInLayout(layout: Layout, id: string): Status | null {
 
 /**
  * The layout after a card is dragged over `overId` (a card or a column id). A card moved into
- * another column lands before the card it is over, or at the end of a column. A move within its own
+ * another column lands before the card it is over, or after it when `placeAfter` is true (the pointer
+ * is past that card's midpoint). Over a column id it lands at the end. A move within its own
  * column changes nothing here: the column's sortable handles that, and the drop decides the rank.
  * Returns the same layout object when nothing changes.
  */
-export function moveInLayout(layout: Layout, activeId: string, overId: string): Layout {
+export function moveInLayout(layout: Layout, activeId: string, overId: string, placeAfter: boolean): Layout {
   const from = statusInLayout(layout, activeId)
   const to = isStatus(overId) ? overId : statusInLayout(layout, overId)
   if (!from || !to || from === to) return layout
@@ -48,7 +49,8 @@ export function moveInLayout(layout: Layout, activeId: string, overId: string): 
   const remaining = layout[from].filter((id) => id !== activeId)
   const target = [...layout[to]]
   const overIndex = isStatus(overId) ? -1 : target.indexOf(overId)
-  target.splice(overIndex === -1 ? target.length : overIndex, 0, activeId)
+  const index = overIndex === -1 ? target.length : overIndex + (placeAfter ? 1 : 0)
+  target.splice(index, 0, activeId)
   return { ...layout, [from]: remaining, [to]: target }
 }
 

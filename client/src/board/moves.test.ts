@@ -97,25 +97,31 @@ describe('columnOfInLayout', () => {
 })
 
 describe('moveInLayout', () => {
-  it('moves a card into another column, before the card it is over', () => {
-    expect(moveInLayout(layout(), 'T1', 'P1')).toEqual(layout({ todo: ['T2', 'T3'], in_progress: ['T1', 'P1'] }))
-  })
-
-  it('moves a card to the end of a column it is over, when that is the column itself', () => {
-    expect(moveInLayout(layout(), 'T1', 'in_progress')).toEqual(
-      layout({ todo: ['T2', 'T3'], in_progress: ['P1', 'T1'] }),
-    )
-  })
-
-  it('moves a card into the middle of another column', () => {
-    expect(moveInLayout(layout(), 'P1', 'T2')).toEqual(layout({ todo: ['T1', 'P1', 'T2', 'T3'], in_progress: [] }))
+  it.each<[string, string, boolean, Layout]>([
+    // Over a card in another column: before it, unless the pointer is past its midpoint (placeAfter).
+    ['T1', 'P1', false, layout({ todo: ['T2', 'T3'], in_progress: ['T1', 'P1'] })],
+    ['T1', 'P1', true, layout({ todo: ['T2', 'T3'], in_progress: ['P1', 'T1'] })],
+    // Over the last card of another column: after it lands at the very end.
+    ['T2', 'D1', false, layout({ todo: ['T1', 'T3'], done: ['T2', 'D1'] })],
+    ['T2', 'D1', true, layout({ todo: ['T1', 'T3'], done: ['D1', 'T2'] })],
+    // Over a card in the middle of another column.
+    ['P1', 'T2', false, layout({ todo: ['T1', 'P1', 'T2', 'T3'], in_progress: [] })],
+    ['P1', 'T2', true, layout({ todo: ['T1', 'T2', 'P1', 'T3'], in_progress: [] })],
+    // Over a column id: always the end, whatever placeAfter says.
+    ['T1', 'in_progress', false, layout({ todo: ['T2', 'T3'], in_progress: ['P1', 'T1'] })],
+    ['T1', 'in_progress', true, layout({ todo: ['T2', 'T3'], in_progress: ['P1', 'T1'] })],
+    ['T1', 'done', false, layout({ todo: ['T2', 'T3'], done: ['D1', 'T1'] })],
+    ['T1', 'done', true, layout({ todo: ['T2', 'T3'], done: ['D1', 'T1'] })],
+  ])('moving %s over %s (placeAfter %s)', (activeId, overId, placeAfter, expected) => {
+    expect(moveInLayout(layout(), activeId, overId, placeAfter)).toEqual(expected)
   })
 
   it('returns the same layout when the card is over its own column', () => {
     const current = layout()
-    expect(moveInLayout(current, 'T1', 'T2')).toBe(current)
-    expect(moveInLayout(current, 'T1', 'todo')).toBe(current)
-    expect(moveInLayout(current, 'T1', 'T1')).toBe(current)
+    expect(moveInLayout(current, 'T1', 'T2', false)).toBe(current)
+    expect(moveInLayout(current, 'T1', 'T2', true)).toBe(current)
+    expect(moveInLayout(current, 'T1', 'todo', false)).toBe(current)
+    expect(moveInLayout(current, 'T1', 'T1', false)).toBe(current)
   })
 })
 
@@ -123,7 +129,7 @@ describe('planDrop', () => {
   it('lands a card moved across columns before the card below it in the preview', () => {
     // The preview shows T1 above P2 in In progress, so the drop lands between P1 and P2.
     const tasks = [...board, card('P2', 'in_progress', 'a1')]
-    const preview = moveInLayout(layout({ in_progress: ['P1', 'P2'] }), 'T1', 'P2')
+    const preview = moveInLayout(layout({ in_progress: ['P1', 'P2'] }), 'T1', 'P2', false)
     expect(planDrop(tasks, preview, 'T1', 'P2')?.move).toMatchObject({
       status: 'in_progress',
       prevId: 'P1',
@@ -132,7 +138,7 @@ describe('planDrop', () => {
   })
 
   it('lands at the bottom when the preview puts the card last in its new column', () => {
-    const preview = moveInLayout(layout(), 'T1', 'done')
+    const preview = moveInLayout(layout(), 'T1', 'done', false)
     expect(planDrop(board, preview, 'T1', 'done')?.move).toMatchObject({ status: 'done', prevId: 'D1', nextId: null })
   })
 
@@ -145,7 +151,7 @@ describe('planDrop', () => {
       card('P1', 'in_progress', 'a0'),
     ]
     const visible = layout({ todo: ['T1', 'T2'], in_progress: ['P1'], done: [] })
-    const preview = moveInLayout(visible, 'P1', 'T2')
+    const preview = moveInLayout(visible, 'P1', 'T2', false)
     expect(planDrop(tasks, preview, 'P1', 'T2')?.move).toMatchObject({ status: 'todo', prevId: 'H', nextId: 'T2' })
   })
 
@@ -159,7 +165,7 @@ describe('planDrop', () => {
   })
 
   it('does nothing when dropped outside every column', () => {
-    const preview = moveInLayout(layout(), 'T1', 'P1')
+    const preview = moveInLayout(layout(), 'T1', 'P1', false)
     expect(planDrop(board, preview, 'T1', null)).toBeNull()
   })
 })
