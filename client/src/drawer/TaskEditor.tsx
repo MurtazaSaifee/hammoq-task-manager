@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   DESCRIPTION_MAX_LENGTH,
   FREQUENCIES,
@@ -62,6 +62,14 @@ function parseInterval(text: string): number | null {
   return value >= 1 && value <= RECURRENCE_MAX_INTERVAL ? value : null
 }
 
+/**
+ * False on a touch screen, where focusing a field opens the on-screen keyboard. Without matchMedia
+ * (some test environments), assume a mouse.
+ */
+function hasFinePointer(): boolean {
+  return typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches
+}
+
 interface TaskEditorProps {
   /** The task being edited. Undefined when creating. */
   task?: Task
@@ -69,20 +77,47 @@ interface TaskEditorProps {
   onDone: () => void
   /** A save was refused as stale (ADR-0005). The parent reloads the task and shows the notice. */
   onConflict: () => void
-  onCancel: () => void
+  /** Cancel, Escape and the backdrop. The drawer asks first when the form has changes. */
+  onRequestClose: () => void
+  /** Closes without saving. The Discard button of the prompt uses it. */
+  onDiscard: () => void
+  /** Reports whether the form differs from the loaded task (or from an empty new task). */
+  onDirtyChange: (dirty: boolean) => void
+  /** True while the "Discard changes?" prompt replaces the footer's buttons. */
+  askingDiscard: boolean
+  /** The user chose to keep editing. The prompt goes and the title takes focus. */
+  onKeepEditing: () => void
 }
 
 /**
  * The drawer's form. Local draft state; nothing is sent until Save changes (or Cmd/Ctrl+Enter).
- * Cancel and Escape drop the draft. A repeat needs a due date, and clearing the due date clears it.
+ * A repeat needs a due date, and clearing the due date clears it. The title is one line: Enter saves.
  */
-export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: TaskEditorProps) {
+export function TaskEditor({
+  task,
+  knownTags,
+  onDone,
+  onConflict,
+  onRequestClose,
+  onDiscard,
+  onDirtyChange,
+  askingDiscard,
+  onKeepEditing,
+}: TaskEditorProps) {
   const isNew = task === undefined
-  const [draft, setDraft] = useState<ParsedTaskDraft>(() => (task ? taskToDraft(task) : EMPTY_DRAFT))
+  // The loaded state, kept so the form can tell whether the user has changed anything.
+  const [initial] = useState<ParsedTaskDraft>(() => (task ? taskToDraft(task) : EMPTY_DRAFT))
+  const [initialIntervalText] = useState(() => String(task?.recurrence?.interval ?? 1))
+  const [draft, setDraft] = useState<ParsedTaskDraft>(initial)
   // The interval as typed. It can be briefly empty or out of range while the user types; Save is off then.
-  const [intervalText, setIntervalText] = useState(() => String(task?.recurrence?.interval ?? 1))
+  const [intervalText, setIntervalText] = useState(initialIntervalText)
+  const [focusTitle] = useState(() => isNew || hasFinePointer())
+  const titleRef = useRef<HTMLTextAreaElement>(null)
   const interval = parseInterval(intervalText)
   const repeatValid = draft.recurrence === null || interval !== null
+  const changed =
+    JSON.stringify(draft) !== JSON.stringify(initial) ||
+    (draft.recurrence !== null && intervalText !== initialIntervalText)
   const createTask = useCreateTask()
   const saveTask = useSaveTask()
   const pending = createTask.isPending || saveTask.isPending
@@ -90,6 +125,18 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
 
   const failure = isNew ? createTask.error : saveTask.error
   const failureMessage = failure && !isConflict(failure) ? errorMessage(failure) : null
+
+  useEffect(() => {
+    onDirtyChange(changed)
+  }, [changed, onDirtyChange])
+
+  // The title grows with its text: one line for a short title, more lines for a long one.
+  useLayoutEffect(() => {
+    const field = titleRef.current
+    if (!field) return
+    field.style.height = 'auto'
+    field.style.height = `${field.scrollHeight}px`
+  }, [draft.title])
 
   function set<K extends keyof ParsedTaskDraft>(key: K, value: ParsedTaskDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -133,6 +180,13 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
     save()
   }
 
+  function onTitleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+    // The title is one line, so Enter never adds a newline. Cmd/Ctrl+Enter is handled by the form below.
+    event.preventDefault()
+    if (!event.metaKey && !event.ctrlKey) save()
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== 'Enter') return
     if (event.metaKey || event.ctrlKey) {
@@ -144,17 +198,25 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
     if (event.target instanceof HTMLInputElement) event.preventDefault()
   }
 
+  function keepEditing() {
+    onKeepEditing()
+    titleRef.current?.focus()
+  }
+
   return (
     <form onSubmit={onSubmit} onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
-        <input
+        <textarea
+          ref={titleRef}
           aria-label="Title"
-          autoFocus
+          autoFocus={focusTitle}
+          rows={1}
           maxLength={TITLE_MAX_LENGTH}
           value={draft.title}
-          onChange={(event) => set('title', event.target.value)}
+          onChange={(event) => set('title', event.target.value.replace(/\r?\n/g, ' '))}
+          onKeyDown={onTitleKeyDown}
           placeholder="Task title"
-          className="w-full rounded-sm bg-transparent text-[18px] font-semibold text-pc-ink placeholder:text-pc-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pc-accent"
+          className="w-full resize-none overflow-hidden rounded-sm bg-transparent px-2.5 py-1 text-[18px] font-semibold leading-snug text-pc-ink placeholder:text-pc-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pc-accent"
         />
 
         <textarea
@@ -256,25 +318,50 @@ export function TaskEditor({ task, knownTags, onDone, onConflict, onCancel }: Ta
       </div>
 
       <footer className="flex flex-wrap items-center gap-2 border-t border-pc-line px-5 py-3">
-        {failureMessage && (
-          <p role="alert" className="mr-auto text-[12px] text-pc-danger">
-            {failureMessage}
-          </p>
+        {askingDiscard ? (
+          <>
+            <p role="alert" className="mr-auto text-[13px] text-pc-ink">
+              Discard changes?
+            </p>
+            <button
+              type="button"
+              autoFocus
+              onClick={keepEditing}
+              className="rounded-md border border-pc-line-strong px-3 py-1.5 text-[13px] text-pc-ink hover:bg-pc-canvas focus-visible:outline-2 focus-visible:outline-pc-accent"
+            >
+              Keep editing
+            </button>
+            <button
+              type="button"
+              onClick={onDiscard}
+              className="rounded-md px-3 py-1.5 text-[13px] font-medium text-pc-danger hover:bg-pc-canvas focus-visible:outline-2 focus-visible:outline-pc-accent"
+            >
+              Discard
+            </button>
+          </>
+        ) : (
+          <>
+            {failureMessage && (
+              <p role="alert" className="mr-auto text-[12px] text-pc-danger">
+                {failureMessage}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={onRequestClose}
+              className="ml-auto rounded-md px-3 py-1.5 text-[13px] text-pc-muted hover:text-pc-ink focus-visible:outline-2 focus-visible:outline-pc-accent"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!canSave}
+              className="rounded-md bg-pc-accent px-3 py-1.5 text-[13px] font-medium text-pc-surface hover:opacity-90 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-pc-accent"
+            >
+              {isNew ? 'Create task' : 'Save changes'}
+            </button>
+          </>
         )}
-        <button
-          type="button"
-          onClick={onCancel}
-          className="ml-auto rounded-md px-3 py-1.5 text-[13px] text-pc-muted hover:text-pc-ink focus-visible:outline-2 focus-visible:outline-pc-accent"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={!canSave}
-          className="rounded-md bg-pc-accent px-3 py-1.5 text-[13px] font-medium text-pc-surface hover:opacity-90 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-pc-accent"
-        >
-          {isNew ? 'Create task' : 'Save changes'}
-        </button>
       </footer>
     </form>
   )
