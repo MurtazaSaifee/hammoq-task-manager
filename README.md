@@ -4,7 +4,7 @@ Live at https://tasks.murtazasaifee.com
 
 A personal Kanban board for tasks. There is no sign-up: each browser gets an anonymous owner cookie, and the tasks you create stay with that browser (ADR-0002). Tasks move through three columns (To do, In progress, Done) by drag-and-drop, and carry a priority, a date-only due date, tags, a checklist and an optional repeat. Completing a repeating task creates its next occurrence. Tasks can be archived or moved to the Trash, and both are reversible.
 
-The scope and the decisions behind it are in `docs/SCOPE.md` and `docs/adr/`.
+The decisions behind it are in `docs/adr/`.
 
 ## Features
 
@@ -94,9 +94,7 @@ server/    Express API (createApp), task service, owner cookie, Lambda handler
 client/    React + Vite app: board, drawer, filters, archive and trash views
 infra/     AWS CDK stack (HammoqTaskStack) and its tests
 scripts/   setup-aws.sh, the first-time setup wizard
-docs/      SCOPE.md, adr/ (decisions), source-of-truth/ (the assignment)
-.scratch/  the spec and the implementation tickets, as local markdown
-GLOSSARY.md  the domain terms (Task, Owner, Status, Rank, Occurrence, Board, Archive, Trash)
+docs/adr/  the architecture decision records
 ```
 
 ## Decisions
@@ -109,13 +107,12 @@ GLOSSARY.md  the domain terms (Task, Owner, Status, Rank, Occurrence, Board, Arc
 - [ADR-0006: Security hardening within a $2/month budget](docs/adr/0006-security-and-cost.md)
 - [ADR-0007: UI direction, "Precision"](docs/adr/0007-ui-direction-precision.md)
 
-Also: [SCOPE.md](docs/SCOPE.md) (what is in, what is cut, what is limited) and [GLOSSARY.md](GLOSSARY.md).
 
 ## What I chose not to implement
 
 - **User accounts and sign-in.** The assignment asks for creating and managing tasks, not identity. Accounts would add sign-up, login, password reset and session handling. The owner cookie already isolates each list with no friction, and every query is scoped by `ownerId`, so accounts would change only where that ID comes from (ADR-0002).
 - **Realtime sync (WebSockets).** A personal list has one user, so there is nobody to sync with live. On serverless it would need API Gateway WebSockets and a table to track connections. Stale edits are detected instead: a 409 and a reload (ADR-0005).
-- **Offline support (service worker and an IndexedDB queue).** Offline writes need a queue, replay, and conflict resolution against the server's `version`. That is a project of its own, and it multiplies the testing surface (SCOPE.md).
+- **Offline support (service worker and an IndexedDB queue).** Offline writes need a queue, replay, and conflict resolution against the server's `version`. That is a project of its own, and it multiplies the testing surface.
 
 ## One limitation I would fix with another day
 

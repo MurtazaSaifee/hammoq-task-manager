@@ -5,7 +5,7 @@
 
 ## Context
 
-The assignment (`docs/source-of-truth/ASSIGNMENT.md`) asks for a working Task Manager plus its source code within 24 hours. The JD (`docs/source-of-truth/JOB_DESCRIPTION.md`) is for a Senior MERN role and calls out TypeScript, building and testing REST APIs, AWS/GCP, and DevOps. Reviewers need a link they can open.
+The assignment asks for a working Task Manager plus its source code within 24 hours. The job description is for a Senior MERN role and calls out TypeScript, building and testing REST APIs, AWS/GCP, and DevOps. Reviewers need a link they can open.
 
 ## Decision
 

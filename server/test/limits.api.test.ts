@@ -21,7 +21,7 @@ async function boardTitles(owner: Owner): Promise<string[]> {
   return tasksResponseSchema.parse(res.body).tasks.map((task) => task.title)
 }
 
-describe('active-task cap (ADR-0005, GLOSSARY "Active task")', () => {
+describe('active-task cap (ADR-0005)', () => {
   let harness: TestHarness
 
   beforeAll(async () => {

@@ -32,4 +32,4 @@ This is a **personal** task manager: one person per list, with no accounts, work
 
 - One global list: simplest, but reviewers would see and delete each other's tasks.
 - A single password gate: everyone still shares one list.
-- Real accounts or Cognito: cut (see `docs/SCOPE.md`).
+- Real accounts or Cognito: cut (see the README, "What I chose not to implement").
