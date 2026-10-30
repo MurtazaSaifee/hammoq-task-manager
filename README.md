@@ -6,23 +6,6 @@ A personal Kanban board for tasks. There is no sign-up: each browser gets an ano
 
 The scope and the decisions behind it are in `docs/SCOPE.md` and `docs/adr/`.
 
-## Before this goes live: one step for Murtaza
-
-Delete this section once it is done.
-
-1. **Create the Atlas database and store its URI.** In MongoDB Atlas, create an M0 cluster (or open an existing one), add a database user with a generated password (readWrite on your database), add `0.0.0.0/0` under Network Access, and copy the `mongodb+srv://` string with the password filled in. Then store it in SSM with hidden input:
-
-   ```sh
-   read -rs MONGO_URI
-   TMP=$(mktemp) && chmod 600 "$TMP" && printf '%s' "$MONGO_URI" > "$TMP"
-   aws ssm put-parameter --profile hammoq --region us-east-1 \
-     --name /hammoq-task/mongo-uri --type SecureString --overwrite --value "file://$TMP"
-   rm -f "$TMP"; unset MONGO_URI
-   ```
-
-   No redeploy is needed. Until the parameter exists, the site loads and the API returns a generic 500. The Lambda retries the connection on the next request, so the API starts working once the parameter is written.
-
-
 ## Features
 
 - A three-column board (To do, In progress, Done) with a count per column. Drag cards within a column or into another column, with a mouse, by touch (press and hold) or from the keyboard. The order persists across reloads.
