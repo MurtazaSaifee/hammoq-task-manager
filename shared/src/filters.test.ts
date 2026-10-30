@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { Priority, Task } from './task'
+import type { Priority, Status, Task } from './task'
 import { EMPTY_FILTERS, hasActiveFilters, matchesFilters, type TaskFilters } from './filters'
 
 // 2026-10-29 is a Thursday. The Sunday that ends its ISO week (Monday start) is 2026-11-01.
 const TODAY = '2026-10-29'
 
-type Searchable = Pick<Task, 'title' | 'description' | 'priority' | 'tags' | 'dueDate'>
+type Searchable = Pick<Task, 'title' | 'description' | 'priority' | 'tags' | 'dueDate' | 'status'>
 
 const task = (overrides: Partial<Searchable> = {}): Searchable => ({
   title: 'Plan the week',
@@ -13,6 +13,7 @@ const task = (overrides: Partial<Searchable> = {}): Searchable => ({
   priority: 'medium',
   tags: [],
   dueDate: null,
+  status: 'todo',
   ...overrides,
 })
 
@@ -53,6 +54,24 @@ describe('matchesFilters: tags', () => {
     [[], [], true],
   ])('a task tagged %j with tag filter %j matches: %s', (tags, selected, expected) => {
     expect(matchesFilters(task({ tags }), filters({ tags: selected }), TODAY)).toBe(expected)
+  })
+})
+
+describe('matchesFilters: overdue ignores finished tasks', () => {
+  it.each<[Status, string | null, boolean]>([
+    // A done task is finished, so it is never overdue, however late it was due.
+    ['done', '2026-10-28', false],
+    ['done', '2026-01-01', false],
+    ['in_progress', '2026-10-28', true],
+    ['todo', '2026-10-28', true],
+    ['done', null, false],
+  ])('a %s task due %s matches the overdue filter: %s', (status, dueDate, expected) => {
+    expect(matchesFilters(task({ status, dueDate }), filters({ due: 'overdue' }), TODAY)).toBe(expected)
+  })
+
+  it('still matches done tasks under Today and This week', () => {
+    expect(matchesFilters(task({ status: 'done', dueDate: TODAY }), filters({ due: 'today' }), TODAY)).toBe(true)
+    expect(matchesFilters(task({ status: 'done', dueDate: '2026-11-01' }), filters({ due: 'this_week' }), TODAY)).toBe(true)
   })
 })
 

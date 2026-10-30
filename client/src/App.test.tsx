@@ -16,10 +16,9 @@ const titlesIn = (region: HTMLElement) =>
     .map((item) => item.textContent?.trim())
 
 describe('add-task buttons', () => {
-  // Desktop hides the header buttons until hover, unless the column is empty: an empty column has
-  // nothing else to point at, so its + stays visible (ADR-0007). Styling is the only signal here.
-  const addButtonWrapper = (region: HTMLElement, label: string) =>
-    within(region).getByRole('button', { name: label }).parentElement!
+  // A fine pointer that can hover hides the + until the column is hovered, unless the column is empty: an
+  // empty column has nothing else to point at, so its + stays visible (ADR-0007). Styling is the only signal here.
+  const addButton = (region: HTMLElement, label: string) => within(region).getByRole('button', { name: label })
 
   it('keeps the + of an empty column visible, and reveals the + of a column with cards on hover', async () => {
     fakeApi.seed([{ title: 'Busy', status: 'todo' }])
@@ -28,8 +27,8 @@ describe('add-task buttons', () => {
     const todo = await column('To do')
     const inProgress = await column('In progress')
 
-    expect(addButtonWrapper(inProgress, 'Add task to In progress')).not.toHaveClass('md:opacity-0')
-    expect(addButtonWrapper(todo, 'Add task to To do')).toHaveClass('md:opacity-0')
+    expect(addButton(inProgress, 'Add task to In progress')).not.toHaveClass('can-hover:opacity-0')
+    expect(addButton(todo, 'Add task to To do')).toHaveClass('can-hover:opacity-0')
   })
 })
 
@@ -62,7 +61,8 @@ describe('empty board', () => {
     expect(within(inProgress).getByText('0')).toBeInTheDocument()
     expect(within(done).getByText('0')).toBeInTheDocument()
 
-    expect(within(todo).getByText(/nothing to do/i)).toBeInTheDocument()
+    // The board-level hint says it once. The columns stay quiet while the whole board is empty.
+    expect(within(todo).queryByText(/nothing to do/i)).not.toBeInTheDocument()
     expect(screen.getByText(/add your first task/i)).toBeInTheDocument()
   })
 
@@ -128,7 +128,7 @@ describe('quick add', () => {
     await user.type(within(todo).getByRole('textbox', { name: 'Task title' }), '   {Enter}')
 
     expect(fakeApi.tasks()).toHaveLength(0)
-    expect(within(todo).getByText(/nothing to do/i)).toBeInTheDocument()
+    expect(screen.getByText(/your board is empty/i)).toBeInTheDocument()
   })
 
   it('still shows the task after a reload', async () => {
@@ -429,6 +429,43 @@ describe('moving tasks with the keyboard', () => {
     expect(titlesIn(await column('To do'))).toEqual(['Buy milk'])
     expect(titlesIn(await column('In progress'))).toEqual([])
     expect(fakeApi.tasks()[0]).toMatchObject({ status: 'todo', version: 0 })
+  })
+
+  it('drags a card to another column with the mouse: the card shows there before the drop, and the move persists', async () => {
+    fakeApi.seed([{ title: 'Buy milk', status: 'todo' }])
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mswServer.use(
+      http.post('/api/tasks/:id/move', async ({ request, params }) => {
+        await gate
+        const res = fakeApi.move(String(params.id), await request.json())
+        return HttpResponse.json(res.body, { status: res.status })
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    const handle = await screen.findByRole('button', { name: /^Buy milk\b/ })
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: handle, coords: { clientX: 20, clientY: 60 } },
+      { coords: { clientX: 120, clientY: 60 } },
+      { coords: { clientX: 330, clientY: 60 } },
+    ])
+
+    // While the pointer is still down, the preview has already moved the card into In progress.
+    expect(await within(await column('In progress')).findByText('Buy milk')).toBeInTheDocument()
+    expect(titlesIn(await column('To do'))).toEqual([])
+
+    // The card has moved to another column, so its element is new: release over the element it is now.
+    await user.pointer({ keys: '[/MouseLeft]', target: await screen.findByRole('button', { name: /^Buy milk\b/ }) })
+    // The server has not answered yet, so the card stays where the drop put it.
+    expect(within(await column('In progress')).getByText('Buy milk')).toBeInTheDocument()
+
+    release()
+    await waitFor(() => expect(fakeApi.tasks()[0]).toMatchObject({ status: 'in_progress', version: 1 }))
+    expect(titlesIn(await column('In progress'))).toEqual(['Buy milk'])
   })
 
   it('takes neighbours from the full column when a filter hides some cards', async () => {

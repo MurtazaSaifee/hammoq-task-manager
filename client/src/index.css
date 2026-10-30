@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Hover-only affordances apply only where a fine pointer can hover. Touch devices of any width always show them. */
+@custom-variant can-hover (@media (hover: hover) and (pointer: fine));
+
 /* ADR-0007 "Precision" tokens. Light only. */
 @theme {
   --color-pc-canvas: #f7f7f8;

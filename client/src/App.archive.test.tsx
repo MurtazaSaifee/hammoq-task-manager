@@ -40,7 +40,8 @@ describe('archive and undo', () => {
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: 'Archive Write report' }))
-    expect(await within(await column('Done')).findByText(/nothing finished yet/i)).toBeInTheDocument()
+    // The board is empty now, so the board-level hint replaces the column's empty text.
+    expect(await screen.findByText(/your board is empty/i)).toBeInTheDocument()
     expect(await screen.findByText(/archived "write report"/i)).toBeInTheDocument()
 
     await undo(user)
@@ -57,7 +58,7 @@ describe('archive and undo', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit task' })
     await user.click(within(dialog).getByRole('button', { name: 'Archive' }))
 
-    expect(await within(await column('To do')).findByText(/nothing to do yet/i)).toBeInTheDocument()
+    expect(await screen.findByText(/your board is empty/i)).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await undo(user)
@@ -116,7 +117,7 @@ describe('delete and restore', () => {
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: 'Delete Scrap idea' }))
-    expect(await within(await column('To do')).findByText(/nothing to do yet/i)).toBeInTheDocument()
+    expect(await screen.findByText(/your board is empty/i)).toBeInTheDocument()
     expect(await screen.findByText('Moved "Scrap idea" to Trash')).toBeInTheDocument()
 
     await undo(user)
