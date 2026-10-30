@@ -28,7 +28,7 @@ import { Column } from './Column'
 import { STATUS_LABEL } from './labels'
 import { CardBody } from './TaskCard'
 import { columnOfInLayout, layoutOf, moveInLayout, planDrop, statusInLayout, type Layout } from './moves'
-import { useBoard, useMoveTask } from './useBoard'
+import { isProvisional, useBoard, useMoveTask } from './useBoard'
 
 const MOVE_FAILED_MESSAGE = "Couldn't move the task. Your change was undone."
 
@@ -158,7 +158,13 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     updateDrag(null)
     if (!current) return
     const overId = event.over ? String(event.over.id) : null
-    const plan = planDrop(tasks, current.layout, current.activeId, overId)
+    // A card still being saved is not on the server, so it can never be a move's neighbour.
+    const plan = planDrop(
+      tasks.filter((task) => !isProvisional(task.id)),
+      current.layout,
+      current.activeId,
+      overId,
+    )
     if (!plan) return
     setSettling(current.layout)
     moveTask.mutate(

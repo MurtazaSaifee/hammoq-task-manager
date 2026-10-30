@@ -229,6 +229,109 @@ describe('quick add feedback while saving', () => {
   })
 })
 
+describe('a card that is still being saved', () => {
+  /** Adds a task to To do while the create is held, and returns the card's handle (its title button). */
+  async function addWhileHeld(user: ReturnType<typeof userEvent.setup>, title: string) {
+    const todo = await column('To do')
+    await user.click(within(todo).getByRole('button', { name: 'Add task to To do' }))
+    await user.type(within(todo).getByRole('textbox', { name: 'Task title' }), `${title}{Enter}`)
+    return within(todo).findByRole('button', { name: new RegExp(`^${title}\\b`) })
+  }
+
+  it('has no Archive or Delete buttons and is marked busy until the server answers', async () => {
+    const user = userEvent.setup()
+    const release = fakeApi.holdCreates()
+    render(<App />)
+
+    const card = (await addWhileHeld(user, 'Fresh')).closest('li')!
+    expect(card).toHaveAttribute('aria-busy', 'true')
+    expect(within(card).queryByRole('button', { name: 'Archive Fresh' })).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Delete Fresh' })).not.toBeInTheDocument()
+
+    release()
+    await waitFor(() => expect(fakeApi.tasks()).toHaveLength(1))
+    const saved = (await screen.findByRole('button', { name: 'Archive Fresh' })).closest('li')!
+    expect(saved).not.toHaveAttribute('aria-busy')
+    expect(within(saved).getByRole('button', { name: 'Delete Fresh' })).toBeInTheDocument()
+  })
+
+  it('cannot be picked up with the keyboard, though a saved card can', async () => {
+    fakeApi.seed([{ title: 'Plan', status: 'todo' }])
+    const user = userEvent.setup()
+    const release = fakeApi.holdCreates()
+    render(<App />)
+
+    const saving = (await addWhileHeld(user, 'Fresh')).closest('li')!
+    saving.querySelector('button')!.focus()
+    await user.keyboard('[Space]')
+    // A card being dragged dims (opacity-40). The card being saved must never start a drag.
+    expect(saving).not.toHaveClass('opacity-40')
+
+    // Control: a saved card does dim when picked up, so the check above can fail.
+    const plan = (await screen.findByRole('button', { name: /^Plan\b/ })).closest('li')!
+    await pickUp(user, 'Plan')
+    await waitFor(() => expect(plan).toHaveClass('opacity-40'))
+    await user.keyboard('{Escape}')
+    release()
+  })
+
+  it('still opens, and the drawer says it is being saved', async () => {
+    const user = userEvent.setup()
+    const release = fakeApi.holdCreates()
+    render(<App />)
+
+    await user.click(await addWhileHeld(user, 'Fresh'))
+    expect(await screen.findByText(/still being saved/i)).toBeInTheDocument()
+    release()
+  })
+
+  describe('while dragging', () => {
+    beforeAll(() => {
+      const scope = globalThis as { ResizeObserver?: unknown }
+      if (!scope.ResizeObserver) {
+        scope.ResizeObserver = class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      }
+    })
+
+    beforeEach(() => {
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return layoutRect(this)
+      })
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('moves a saved card above the card that is being saved, with no conflict', async () => {
+      // Seeding inserts at the top, so the board reads Plan, Ship.
+      fakeApi.seed([
+        { title: 'Ship', status: 'todo' },
+        { title: 'Plan', status: 'todo' },
+      ])
+      const user = userEvent.setup()
+      const release = fakeApi.holdCreates()
+      render(<App />)
+
+      const todo = await column('To do')
+      await within(todo).findByText('Plan')
+      await addWhileHeld(user, 'Fresh')
+      await pickUp(user, 'Ship')
+      await user.keyboard('[ArrowUp][Space]')
+
+      // The move's neighbours are real tasks only: the server has never heard of the card being saved.
+      await waitFor(() => expect(fakeApi.tasks().find((t) => t.title === 'Ship')).toMatchObject({ version: 1 }))
+      expect(screen.queryByText(/couldn.t move the task/i)).not.toBeInTheDocument()
+      release()
+      await waitFor(() => expect(fakeApi.tasks()).toHaveLength(3))
+    })
+  })
+})
+
 describe('existing tasks', () => {
   it('shows a task in the column that matches its status', async () => {
     fakeApi.seed([{ title: 'Ship it', status: 'in_progress' }])
