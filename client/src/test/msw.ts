@@ -60,6 +60,8 @@ const validationDetails = (issues: { path: PropertyKey[]; message: string }[]) =
 export function createFakeApi() {
   let stored: Task[] = []
   let counter = 0
+  /** While set, POST /api/tasks waits for it, so a test can look at the board before the server answers. */
+  let createGate: Promise<void> | null = null
 
   /** Rank for a task placed at the top of a column, ignoring one task (the one being moved). */
   function rankAtColumnTop(status: Status, exceptId?: string): string {
@@ -163,6 +165,7 @@ export function createFakeApi() {
     }),
 
     http.post('/api/tasks', async ({ request }) => {
+      if (createGate) await createGate
       const body: unknown = await request.json().catch(() => undefined)
       const parsed = taskDraftSchema.safeParse(body)
       if (!parsed.success) {
@@ -268,9 +271,18 @@ export function createFakeApi() {
     },
     move,
     tasks: () => [...stored],
+    /** Holds every create until the returned function is called. */
+    holdCreates(): () => void {
+      let release: () => void = () => undefined
+      createGate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return release
+    },
     reset() {
       stored = []
       counter = 0
+      createGate = null
     },
   }
 }

@@ -2,8 +2,10 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import {
   compareBoardOrder,
   occurrenceDueLabel,
+  rankAtTop,
   toCalendarDate,
   type Task,
+  type TaskDraft,
   type TaskMove,
   type TaskMoveResponse,
   type TaskPatch,
@@ -39,12 +41,63 @@ function applyServerTask(queryClient: QueryClient, toast: Toast, { task, spawned
   if (spawned) toast.show({ text: occurrenceMessage(spawned) })
 }
 
-/** Creates a task, then refetches the board so the server's ranks and order are shown. */
+/** Ids of cards shown before the server has answered. They live only in the cache; the server never sees them. */
+const PROVISIONAL_PREFIX = 'provisional:'
+
+/** True for a card that is still being created. Its id is not a server id, so it cannot be opened or saved yet. */
+export const isProvisional = (id: string) => id.startsWith(PROVISIONAL_PREFIX)
+
+/** A card that shows at once at the top of its column. Its rank is the one the server will give it. */
+function provisionalTask(id: string, draft: TaskDraft, rank: string): Task {
+  const now = new Date().toISOString()
+  return {
+    id,
+    title: draft.title,
+    description: draft.description ?? '',
+    status: draft.status ?? 'todo',
+    priority: draft.priority ?? 'medium',
+    dueDate: draft.dueDate ?? null,
+    tags: draft.tags ?? [],
+    subtasks: draft.subtasks ?? [],
+    recurrence: draft.recurrence ?? null,
+    rank,
+    version: 0,
+    archivedAt: null,
+    deletedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+/**
+ * Creates a task. The card shows at once at the top of its column (optimistic), then the server's
+ * task replaces it. A failure removes the card again, and the caller shows the error. The board is
+ * refetched when the call settles, so ranks and order come from the server.
+ */
 export function useCreateTask() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: createTask,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: taskKeys.board }),
+    onMutate: async (draft) => {
+      await queryClient.cancelQueries({ queryKey: taskKeys.board })
+      const id = `${PROVISIONAL_PREFIX}${crypto.randomUUID()}`
+      const status = draft.status ?? 'todo'
+      const top = queryClient
+        .getQueryData<Task[]>(taskKeys.board)
+        ?.filter((t) => t.status === status)
+        .sort(compareBoardOrder)[0]
+      queryClient.setQueryData<Task[]>(taskKeys.board, (tasks) =>
+        tasks && sortedWith(tasks, provisionalTask(id, draft, rankAtTop(top?.rank ?? null))),
+      )
+      return { id }
+    },
+    onSuccess: (task, _draft, context) =>
+      queryClient.setQueryData<Task[]>(taskKeys.board, (tasks) =>
+        tasks && sortedWith(tasks.filter((t) => t.id !== context?.id && t.id !== task.id), task),
+      ),
+    onError: (_error, _draft, context) =>
+      queryClient.setQueryData<Task[]>(taskKeys.board, (tasks) => tasks?.filter((t) => t.id !== context?.id)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: taskKeys.board }),
   })
 }
 

@@ -33,9 +33,10 @@ describe('active-task limit', () => {
     await user.click(within(todo).getByRole('button', { name: 'Add task to To do' }))
     await user.type(within(todo).getByRole('textbox', { name: 'Task title' }), 'One too many{Enter}')
 
-    const alert = await within(todo).findByRole('alert')
+    const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(LIMIT_MESSAGE)
     expect(alert).toHaveTextContent(/archive some tasks/i)
+    expect(within(todo).getByRole('textbox', { name: 'Task title' })).toHaveValue('One too many')
     expect(fakeApi.tasks()).toEqual([])
   })
 
