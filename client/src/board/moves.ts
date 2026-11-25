@@ -35,18 +35,30 @@ export function columnOfInLayout(layout: Layout, id: string): Status | null {
 }
 
 /**
- * The layout after a card is dragged over `overId` (a card or a column id). A card moved into
- * another column lands before the card it is over, or after it when `placeAfter` is true (the pointer
- * is past that card's midpoint). Over a column id it lands at the end. A move within its own
- * column changes nothing here: the column's sortable handles that, and the drop decides the rank.
- * Returns the same layout object when nothing changes.
+ * The column layout after a card is dragged over `overId` (a card or a column id).
+ *
+ * Across columns or within the same column, `activeId` is placed before `overId`, or after it when
+ * `placeAfter` is true (the pointer is past that card's midpoint). Over a column id it lands at the
+ * end. Keeping `layout` updated during drag ensures the preview, drop target, and post-drop
+ * settling layout always match what the user sees on screen. Returns the same layout object when
+ * nothing changes.
  */
 export function moveInLayout(layout: Layout, activeId: string, overId: string, placeAfter: boolean): Layout {
+  if (overId === activeId) return layout
   const from = statusInLayout(layout, activeId)
   const to = isStatus(overId) ? overId : statusInLayout(layout, overId)
-  if (!from || !to || from === to) return layout
+  if (!from || !to) return layout
 
   const remaining = layout[from].filter((id) => id !== activeId)
+  if (from === to) {
+    const overIndex = isStatus(overId) ? -1 : remaining.indexOf(overId)
+    const index = overIndex === -1 ? remaining.length : overIndex + (placeAfter ? 1 : 0)
+    if (layout[from].indexOf(activeId) === index) return layout
+    const nextColumn = [...remaining]
+    nextColumn.splice(index, 0, activeId)
+    return { ...layout, [from]: nextColumn }
+  }
+
   const target = [...layout[to]]
   const overIndex = isStatus(overId) ? -1 : target.indexOf(overId)
   const index = overIndex === -1 ? target.length : overIndex + (placeAfter ? 1 : 0)
@@ -105,9 +117,9 @@ export function planMove(
  * The move for a drop, given the layout the user saw while dragging (`layout`) and the card or
  * column it was released over (`overId`, null when released outside the board).
  *
- * The target column comes from the layout, because the preview already moved the card there. A card
- * that changed column lands before the card below it in the preview, or at the bottom when it is
- * last. The neighbours come from the full board (`tasks`), so a card hidden by a filter still counts.
+ * Both the target column and the card's slot come directly from `layout`, because the drag preview
+ * keeps both same-column and cross-column order up to date. The neighbours are resolved against the
+ * full board (`tasks`), so cards hidden by active filters still count.
  */
 export function planDrop(tasks: Task[], layout: Layout, activeId: string, overId: string | null): MovePlan | null {
   if (overId === null) return null
@@ -115,9 +127,28 @@ export function planDrop(tasks: Task[], layout: Layout, activeId: string, overId
   const target = statusInLayout(layout, activeId)
   if (!active || !target) return null
 
-  if (target === active.status) return planMove(tasks, activeId, target, overId)
+  const visibleColumn = layout[target]
+  const visibleIndex = visibleColumn.indexOf(activeId)
+  const nextVisibleId = visibleColumn[visibleIndex + 1] ?? null
 
-  const column = layout[target]
-  const below = column[column.indexOf(activeId) + 1]
-  return planMove(tasks, activeId, target, below ?? target)
+  const column = tasks.filter((t) => t.status === target).sort(compareBoardOrder)
+  const sameColumn = active.status === target
+  const fromIndex = sameColumn ? column.findIndex((t) => t.id === activeId) : -1
+  const others = column.filter((t) => t.id !== activeId)
+
+  const insertIndex = nextVisibleId === null ? others.length : others.findIndex((t) => t.id === nextVisibleId)
+  const index = insertIndex === -1 ? others.length : insertIndex
+  if (sameColumn && index === fromIndex) return null
+
+  const prev = others[index - 1] ?? null
+  const next = others[index] ?? null
+  return {
+    move: {
+      version: active.version,
+      status: target,
+      prevId: prev?.id ?? null,
+      nextId: next?.id ?? null,
+    },
+    provisionalRank: rankBetween(prev?.rank ?? null, next?.rank ?? null),
+  }
 }

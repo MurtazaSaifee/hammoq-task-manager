@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import * as cdk from 'aws-cdk-lib'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { HammoqStack } from '../lib/hammoq-stack'
+import { CONTENT_SECURITY_POLICY, HammoqStack } from '../lib/hammoq-stack'
 
 /** Fake build outputs: the stack only needs these paths to exist when it packages assets. */
 function fixtureBuilds() {
@@ -68,14 +68,25 @@ describe('HammoqStack', () => {
       })
     })
 
-    it('routes /api/* to the API with caching disabled and the all-viewer-except-host origin request policy', () => {
+    it('routes /api/* to the API with caching disabled and forwards CloudFront-Viewer-Address', () => {
+      template.hasResourceProperties('AWS::CloudFront::OriginRequestPolicy', {
+        OriginRequestPolicyConfig: Match.objectLike({
+          CookiesConfig: { CookieBehavior: 'all' },
+          QueryStringsConfig: { QueryStringBehavior: 'all' },
+          HeadersConfig: {
+            HeaderBehavior: 'whitelist',
+            Headers: Match.arrayWith(['CloudFront-Viewer-Address']),
+          },
+        }),
+      })
+
       template.hasResourceProperties('AWS::CloudFront::Distribution', {
         DistributionConfig: Match.objectLike({
           CacheBehaviors: [
             Match.objectLike({
               PathPattern: '/api/*',
               CachePolicyId: Match.anyValue(),
-              OriginRequestPolicyId: Match.anyValue(),
+              OriginRequestPolicyId: { Ref: Match.stringLikeRegexp('ApiOriginRequestPolicy') },
               ViewerProtocolPolicy: 'https-only',
             }),
           ],
@@ -91,6 +102,50 @@ describe('HammoqStack', () => {
           IgnorePublicAcls: true,
           RestrictPublicBuckets: true,
         },
+      })
+    })
+
+    it('attaches a custom edge security headers policy with CSP and X-Frame-Options DENY', () => {
+      template.hasResourceProperties('AWS::CloudFront::ResponseHeadersPolicy', {
+        ResponseHeadersPolicyConfig: {
+          SecurityHeadersConfig: {
+            ContentSecurityPolicy: {
+              ContentSecurityPolicy: CONTENT_SECURITY_POLICY,
+              Override: true,
+            },
+            FrameOptions: {
+              FrameOption: 'DENY',
+              Override: true,
+            },
+            ContentTypeOptions: {
+              Override: true,
+            },
+            ReferrerPolicy: {
+              ReferrerPolicy: 'strict-origin-when-cross-origin',
+              Override: true,
+            },
+            StrictTransportSecurity: Match.objectLike({
+              AccessControlMaxAgeSec: 31536000,
+              IncludeSubdomains: true,
+              Preload: true,
+              Override: true,
+            }),
+          },
+        },
+      })
+
+      template.hasResourceProperties('AWS::CloudFront::Distribution', {
+        DistributionConfig: Match.objectLike({
+          DefaultCacheBehavior: Match.objectLike({
+            ResponseHeadersPolicyId: { Ref: Match.stringLikeRegexp('SecurityHeadersPolicy') },
+          }),
+          CacheBehaviors: [
+            Match.objectLike({
+              PathPattern: '/api/*',
+              ResponseHeadersPolicyId: { Ref: Match.stringLikeRegexp('SecurityHeadersPolicy') },
+            }),
+          ],
+        }),
       })
     })
   })

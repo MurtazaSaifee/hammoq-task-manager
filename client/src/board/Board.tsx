@@ -139,6 +139,29 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     setDrag(next)
   }
 
+  function placeAfterFor(
+    event: Pick<DragOverEvent, 'activatorEvent' | 'active' | 'over'>,
+    currentLayout: Layout,
+    activeId: string,
+    overId: string,
+  ): boolean {
+    // Keyboard steps move one card per keypress; direction determines before vs after even when
+    // cards have unequal heights. Pointer drags use the over card's midpoint to avoid flicker.
+    if (event.activatorEvent instanceof KeyboardEvent) {
+      const from = statusInLayout(currentLayout, activeId)
+      const to = columnOfInLayout(currentLayout, overId)
+      if (from && from === to) {
+        return currentLayout[from].indexOf(activeId) < currentLayout[from].indexOf(overId)
+      }
+      return false
+    }
+    const translated = event.active.rect.current.translated
+    const over = event.over
+    return (
+      translated !== null && over !== null && translated.top + translated.height / 2 > over.rect.top + over.rect.height / 2
+    )
+  }
+
   function handleDragStart(event: DragStartEvent) {
     updateDrag({ activeId: String(event.active.id), layout, overStatus: null })
   }
@@ -147,14 +170,16 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     const current = dragRef.current
     if (!current) return
     const overId = event.over ? String(event.over.id) : null
-    // Past the over card's midpoint means the card goes after it, as dnd-kit's multiple-containers example does.
-    const translated = event.active.rect.current.translated
-    const over = event.over
-    const placeAfter =
-      translated !== null && over !== null && translated.top + translated.height / 2 > over.rect.top + over.rect.height / 2
     const nextLayout =
-      overId === null ? current.layout : moveInLayout(current.layout, current.activeId, overId, placeAfter)
-    const overStatus = overId === null ? null : columnOfInLayout(current.layout, overId)
+      overId === null
+        ? current.layout
+        : moveInLayout(
+            current.layout,
+            current.activeId,
+            overId,
+            placeAfterFor(event, current.layout, current.activeId, overId),
+          )
+    const overStatus = overId === null ? null : columnOfInLayout(nextLayout, overId)
     if (nextLayout === current.layout && overStatus === current.overStatus) return
     updateDrag({ ...current, layout: nextLayout, overStatus })
   }
@@ -164,20 +189,29 @@ export function Board({ onOpenTask, filters, today, onClearFilters }: BoardProps
     updateDrag(null)
     if (!current) return
     const overId = event.over ? String(event.over.id) : null
+    const finalLayout =
+      overId === null
+        ? current.layout
+        : moveInLayout(
+            current.layout,
+            current.activeId,
+            overId,
+            placeAfterFor(event, current.layout, current.activeId, overId),
+          )
     // A card still being saved is not on the server, so it can never be a move's neighbour.
     const plan = planDrop(
       tasks.filter((task) => !isProvisional(task.id)),
-      current.layout,
+      finalLayout,
       current.activeId,
       overId,
     )
     if (!plan) return
-    setSettling(current.layout)
+    setSettling(finalLayout)
     moveTask.mutate(
       { taskId: current.activeId, move: plan.move, provisionalRank: plan.provisionalRank },
       {
         onError: () => toast.show({ text: MOVE_FAILED_MESSAGE, tone: 'error' }),
-        onSettled: () => setSettling((shown) => (shown === current.layout ? null : shown)),
+        onSettled: () => setSettling((shown) => (shown === finalLayout ? null : shown)),
       },
     )
   }

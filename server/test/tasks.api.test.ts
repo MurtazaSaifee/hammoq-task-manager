@@ -74,9 +74,9 @@ describe('GET /api/tasks?view=board', () => {
 })
 
 describe('Mongo indexes (spec: tasks collection)', () => {
-  it('indexes ownerId, deletedAt, archivedAt, status and rank, in that order, to cover the view queries', () => {
+  it('indexes ownerId, deletedAt, archivedAt, status and rank, in that order, plus the updatedAt TTL index', () => {
     const keys = harness.model.schema.indexes().map(([fields]) => Object.keys(fields).join(','))
-    expect(keys).toEqual(['ownerId,deletedAt,archivedAt,status,rank'])
+    expect(keys).toEqual(['ownerId,deletedAt,archivedAt,status,rank', 'updatedAt'])
   })
 })
 

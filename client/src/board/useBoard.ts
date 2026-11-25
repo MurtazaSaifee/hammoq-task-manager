@@ -118,7 +118,7 @@ export function useMoveTask() {
   return useMutation({
     mutationFn: ({ taskId, move }: MoveInput) => moveTask(taskId, move),
     onMutate: async ({ taskId, move, provisionalRank }) => {
-      await queryClient.cancelQueries({ queryKey: taskKeys.board })
+      const cancelling = queryClient.cancelQueries({ queryKey: taskKeys.board })
       const previous = queryClient.getQueryData<Task[]>(taskKeys.board)
       if (previous) {
         queryClient.setQueryData<Task[]>(
@@ -130,6 +130,7 @@ export function useMoveTask() {
             .sort(compareBoardOrder),
         )
       }
+      await cancelling
       return { previous }
     },
     onError: (_error, _input, context) => {

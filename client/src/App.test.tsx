@@ -421,12 +421,23 @@ describe('moving tasks with the keyboard', () => {
     expect(titlesIn(await column('To do'))).toEqual([])
   })
 
-  it('reorders a card within its column', async () => {
+  it('reorders a card within its column immediately without waiting for the server', async () => {
     // Seeding inserts at the top, so the board reads Second, First.
     fakeApi.seed([
       { title: 'First', status: 'todo' },
       { title: 'Second', status: 'todo' },
     ])
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mswServer.use(
+      http.post('/api/tasks/:id/move', async ({ request, params }) => {
+        await gate
+        const res = fakeApi.move(String(params.id), await request.json())
+        return HttpResponse.json(res.body, { status: res.status })
+      }),
+    )
     const user = userEvent.setup()
     render(<App />)
 
@@ -437,8 +448,65 @@ describe('moving tasks with the keyboard', () => {
     await pickUp(user, 'First')
     await user.keyboard('[ArrowUp][Space]')
 
-    await waitFor(() => expect(titlesIn(todo)).toEqual(['First', 'Second']))
+    // Before the server responds, the card is already in its dropped position (no snap-back).
+    expect(titlesIn(todo)).toEqual(['First', 'Second'])
+
+    release()
     await waitFor(() => expect(fakeApi.tasks().find((t) => t.title === 'First')?.version).toBe(1))
+    expect(titlesIn(todo)).toEqual(['First', 'Second'])
+  })
+
+  it('keeps the dropped order when dragging across columns and then repositioning above the top card', async () => {
+    fakeApi.seed([
+      { title: 'Task A', status: 'todo' },
+      { title: 'Prog 1', status: 'in_progress' },
+      { title: 'Prog 2', status: 'in_progress' },
+    ])
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mswServer.use(
+      http.post('/api/tasks/:id/move', async ({ request, params }) => {
+        await gate
+        const res = fakeApi.move(String(params.id), await request.json())
+        return HttpResponse.json(res.body, { status: res.status })
+      }),
+    )
+    const user = userEvent.setup()
+    render(<App />)
+
+    const inProgress = await column('In progress')
+    await within(inProgress).findByText('Prog 2')
+    const taskA = await screen.findByRole('button', { name: /^Task A\b/ })
+
+    // Enter In progress near the bottom card (Prog 1 at y=100..150), wait for dnd-kit to measure the
+    // newly mounted card in In progress, then drag up above Prog 2 (top at y=40..90) and drop.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: taskA, coords: { clientX: 20, clientY: 60 } },
+      { coords: { clientX: 120, clientY: 60 } },
+      { coords: { clientX: 330, clientY: 130 } },
+    ])
+    const movedCard = await within(inProgress).findByRole('button', { name: /^Task A\b/ })
+    await user.pointer([
+      { coords: { clientX: 330, clientY: 48 }, target: movedCard },
+      { keys: '[/MouseLeft]', target: movedCard },
+    ])
+
+    // Immediately on drop, Task A is at index 0 (above Prog 2) before the server answers.
+    expect(titlesIn(inProgress).map((t) => t?.replace(/Medium priority/g, '').trim())).toEqual([
+      'Task A',
+      'Prog 2',
+      'Prog 1',
+    ])
+
+    release()
+    await waitFor(() => expect(fakeApi.tasks().find((t) => t.title === 'Task A')).toMatchObject({ status: 'in_progress', version: 1 }))
+    expect(titlesIn(inProgress).map((t) => t?.replace(/Medium priority/g, '').trim())).toEqual([
+      'Task A',
+      'Prog 2',
+      'Prog 1',
+    ])
   })
 
   it('moves a card into an empty column', async () => {

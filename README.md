@@ -1,10 +1,31 @@
 # Task Manager
 
-Live at https://tasks.murtazasaifee.com
+[![CI](https://github.com/MurtazaSaifee/hammoq-task-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/MurtazaSaifee/hammoq-task-manager/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A personal Kanban board for tasks. There is no sign-up: each browser gets an anonymous owner cookie, and the tasks you create stay with that browser (ADR-0002). Tasks move through three columns (To do, In progress, Done) by drag-and-drop, and carry a priority, a date-only due date, tags, a checklist and an optional repeat. Completing a repeating task creates its next occurrence. Tasks can be archived or moved to the Trash, and both are reversible.
+**Live app:** <https://tasks.murtazasaifee.com>
 
-The decisions behind it are in `docs/adr/`.
+A personal Kanban board for tasks with zero sign-up friction: each browser receives an anonymous `HttpOnly` owner cookie, and tasks persist across reloads while staying isolated per browser (ADR-0002). Cards move across three columns (`To do`, `In progress`, `Done`) via mouse, touch, or keyboard drag-and-drop, and support priorities, date-only due dates, tags, checklists, recurrence, Archive, Trash, and URL-synced filtering. Anonymous demo tasks automatically expire 30 days after their last update.
+
+![Desktop Kanban board with columns, filters, priorities, due dates, tags, and checklist progress](docs/screenshots/board-desktop.png)
+
+## Engineering highlights
+
+- **Single shared contract & optimistic concurrency:** Zod 4 strict schemas in `shared/` drive both React form validation and Express payload checks (blocking unknown keys and NoSQL operators), paired with `version`-checked `PATCH` and `move` operations (`409 CONFLICT` reload on stale tabs).
+- **Edge-to-Lambda hardening at `~$0/month`:** CloudFront enforces strict `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, and HSTS on `/*` and `/api/*`, injects an SSM-backed `X-Origin-Verify` header verified with `crypto.timingSafeEqual` (`403` on raw `execute-api` hits before touching MongoDB), and pairs API Gateway throttling with per-IP `express-rate-limit` keyed on `CloudFront-Viewer-Address`.
+- **Bounded free-tier storage:** Fractional-indexed column ranks update in place inside MongoDB replica-set transactions, while a 500-active-task cap per owner and a 30-day `updatedAt` TTL index keep MongoDB Atlas M0 storage bounded indefinitely at `$0/month`.
+- **Three-seam verification:** Unit tests for shared pure rules (`shared/`), Supertest API integration tests against an in-memory MongoDB replica set (`server/`), full `<App />` React Testing Library + MSW tests (`client/`), and CDK template assertions (`infra/`).
+
+<details>
+<summary>More screenshots: task detail drawer and mobile layout</summary>
+
+![Slide-over task editor drawer with notes, priority, due date, tags, and checklist](docs/screenshots/task-drawer.png)
+
+![Responsive mobile view with single-column swipeable board and bottom navigation](docs/screenshots/board-mobile.png)
+
+</details>
+
+The decisions behind the design are documented in `docs/adr/`.
 
 ## Features
 
@@ -39,13 +60,14 @@ origin header before it connects to the database.
 
 The whole app is one CDK stack, `HammoqTaskStack`, in us-east-1. The frontend and the API share one origin, so there is no CORS. The decisions behind each part are in ADR-0001 (stack and deployment) and ADR-0006 (security and cost).
 
-**Protection layers.** There is no WAF, which was dropped to stay within the $0 budget (ADR-0006, amendment 2026-10-29). The API is protected by:
-- API Gateway throttling: about 20 requests a second, burst 40, shared by all callers (not per IP).
-- The origin lock: CloudFront adds `X-Origin-Verify`, so the raw API URL returns 403 before it touches the database.
+**Protection layers.** There is no WAF, which was dropped to stay within the $0 budget (ADR-0006, amendment 2026-10-29). The app and API are protected by:
+- Edge security headers via a custom CloudFront `ResponseHeadersPolicy` on `/*` and `/api/*`: `Content-Security-Policy` (`'self'` + `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
+- Per-IP rate limiting (`express-rate-limit` keyed on `CloudFront-Viewer-Address`, port stripped): 120 requests/minute overall on `/api/*` and 30 requests/minute on `POST`/`PATCH`/`DELETE` writes, returning `429 RATE_LIMITED` in the standard error shape, backed by API Gateway stage throttling (20 req/s, burst 40).
+- The origin lock: CloudFront adds `X-Origin-Verify`, so the raw API URL returns `403 FORBIDDEN` before connecting to the database.
 - CloudFront's built-in Shield Standard DDoS protection.
-- Strict Zod validation, unknown keys rejected, and a 16 KB body limit.
-- Owner scoping: every query filters on the owner cookie.
-- helmet on API responses and a Content-Security-Policy for the app.
+- Strict Zod validation, unknown keys rejected, JSON-only writes, and a 16 KB body limit.
+- Owner scoping and bounded storage: every query filters on the owner cookie, active tasks are capped at 500 per owner, and a MongoDB TTL index expires tasks 30 days after their last update.
+- `helmet` on API responses.
 
 ## Tech stack
 
@@ -110,7 +132,7 @@ docs/adr/  the architecture decision records
 
 ## What I chose not to implement
 
-- **User accounts and sign-in.** The assignment asks for creating and managing tasks, not identity. Accounts would add sign-up, login, password reset and session handling. The owner cookie already isolates each list with no friction, and every query is scoped by `ownerId`, so accounts would change only where that ID comes from (ADR-0002).
+- **User accounts and sign-in.** This app focuses on creating and managing personal tasks without sign-up friction. Accounts would add sign-up, login, password reset and session handling. The owner cookie already isolates each list, and every query is scoped by `ownerId`, so accounts would change only where that ID comes from (ADR-0002).
 - **Realtime sync (WebSockets).** A personal list has one user, so there is nobody to sync with live. On serverless it would need API Gateway WebSockets and a table to track connections. Stale edits are detected instead: a 409 and a reload (ADR-0005).
 - **Offline support (service worker and an IndexedDB queue).** Offline writes need a queue, replay, and conflict resolution against the server's `version`. That is a project of its own, and it multiplies the testing surface.
 
@@ -160,4 +182,4 @@ CloudFront sends the origin secret to the API as `X-Origin-Verify`. The `OriginS
 
 ### Smoke check
 
-After a deploy, check that `SiteUrl` loads over HTTPS, that creating a task works and sets the owner cookie, and that a direct call to `RawApiUrl` returns 403. The 403 comes from the origin-verify middleware (ticket 07).
+After a deploy, check that `SiteUrl` loads over HTTPS with `Content-Security-Policy` and `X-Frame-Options: DENY` headers, that creating a task works and sets the owner cookie, that bursting writes triggers `429 RATE_LIMITED`, and that a direct call to `RawApiUrl` returns `403 FORBIDDEN` from the origin-verify middleware.

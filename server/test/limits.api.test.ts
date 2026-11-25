@@ -1,5 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiErrorBodySchema, taskResponseSchema, tasksResponseSchema, type Task } from '@task-manager/shared'
+import {
+  DEFAULT_RATE_LIMIT_MAX_REQUESTS,
+  DEFAULT_RATE_LIMIT_MAX_WRITES,
+  DEFAULT_RATE_LIMIT_WINDOW_MS,
+} from '../src/rate-limit'
+import { TASK_TTL_SECONDS } from '../src/tasks/model'
 import { browserFor, startTestHarness, type TestHarness } from './helpers/test-app'
 
 // Limits and hardening (ticket 07, ADR-0005, ADR-0006). Expected values are literals from the
@@ -358,4 +364,97 @@ describe('internal errors never leak', () => {
       consoleError.mockRestore()
     }
   }, 180_000)
+})
+
+describe('per-IP rate limiting and demo TTL index', () => {
+  let harness: TestHarness
+
+  beforeAll(async () => {
+    harness = await startTestHarness({
+      originSecret: ORIGIN_SECRET,
+      rateLimit: { windowMs: 60_000, maxRequests: 6, maxWrites: 3 },
+    })
+  }, 180_000)
+
+  afterEach(async () => {
+    await harness.reset()
+  })
+
+  afterAll(async () => {
+    await harness.stop()
+  })
+
+  it('uses generous human defaults (120 req/min overall, 30 writes/min)', () => {
+    expect(DEFAULT_RATE_LIMIT_WINDOW_MS).toBe(60_000)
+    expect(DEFAULT_RATE_LIMIT_MAX_REQUESTS).toBe(120)
+    expect(DEFAULT_RATE_LIMIT_MAX_WRITES).toBe(30)
+  })
+
+  it('creates a 30-day TTL index on updatedAt so demo data stays bounded', async () => {
+    await harness.model.syncIndexes()
+    const indexes = await harness.model.collection.indexes()
+    const ttlIndex = indexes.find((idx) => idx.key?.updatedAt === 1)
+
+    expect(ttlIndex).toBeDefined()
+    expect(ttlIndex?.expireAfterSeconds).toBe(TASK_TTL_SECONDS)
+    expect(TASK_TTL_SECONDS).toBe(30 * 24 * 60 * 60)
+  })
+
+  it('throttles writes per CloudFront-Viewer-Address IP (ignoring port) with ADR-0005 429', async () => {
+    const client = browserFor(harness.app)
+    for (let i = 0; i < 3; i++) {
+      const ok = await client
+        .post('/api/tasks')
+        .set('X-Origin-Verify', ORIGIN_SECRET)
+        .set('CloudFront-Viewer-Address', `198.51.100.10:${41000 + i}`)
+        .send({ title: `Task ${i}` })
+      expect(ok.status).toBe(201)
+      expect(ok.headers['ratelimit-limit']).toBeDefined()
+    }
+
+    const blocked = await browserFor(harness.app)
+      .post('/api/tasks')
+      .set('X-Origin-Verify', ORIGIN_SECRET)
+      .set('CloudFront-Viewer-Address', '198.51.100.10:49999')
+      .send({ title: 'Over write limit' })
+
+    expect(blocked.status).toBe(429)
+    expect(blocked.headers['retry-after']).toBeDefined()
+    expect(blocked.headers['set-cookie']).toBeUndefined()
+    expect(apiErrorBodySchema.parse(blocked.body).error.code).toBe('RATE_LIMITED')
+
+    const otherIp = await browserFor(harness.app)
+      .post('/api/tasks')
+      .set('X-Origin-Verify', ORIGIN_SECRET)
+      .set('CloudFront-Viewer-Address', '198.51.100.11:41000')
+      .send({ title: 'Different IP still allowed' })
+    expect(otherIp.status).toBe(201)
+  })
+
+  it('handles IPv6 CloudFront-Viewer-Address values and enforces the overall read cap', async () => {
+    for (let i = 0; i < 6; i++) {
+      const ok = await browserFor(harness.app)
+        .get('/api/tasks?view=board')
+        .set('X-Origin-Verify', ORIGIN_SECRET)
+        .set('CloudFront-Viewer-Address', `2001:db8::42:${50000 + i}`)
+      expect(ok.status).toBe(200)
+    }
+
+    const blocked = await browserFor(harness.app)
+      .get('/api/tasks?view=board')
+      .set('X-Origin-Verify', ORIGIN_SECRET)
+      .set('CloudFront-Viewer-Address', '2001:db8::42:59999')
+
+    expect(blocked.status).toBe(429)
+    expect(apiErrorBodySchema.parse(blocked.body).error.code).toBe('RATE_LIMITED')
+  })
+
+  it('returns 403 before rate limiting when X-Origin-Verify is missing', async () => {
+    const res = await browserFor(harness.app)
+      .get('/api/tasks?view=board')
+      .set('CloudFront-Viewer-Address', '2001:db8::42:59999')
+
+    expect(res.status).toBe(403)
+    expect(apiErrorBodySchema.parse(res.body).error.code).toBe('FORBIDDEN')
+  })
 })

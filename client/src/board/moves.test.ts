@@ -112,15 +112,22 @@ describe('moveInLayout', () => {
     ['T1', 'in_progress', true, layout({ todo: ['T2', 'T3'], in_progress: ['P1', 'T1'] })],
     ['T1', 'done', false, layout({ todo: ['T2', 'T3'], done: ['D1', 'T1'] })],
     ['T1', 'done', true, layout({ todo: ['T2', 'T3'], done: ['D1', 'T1'] })],
+    // Within the same column: moves only when the new slot differs from the current slot.
+    ['T1', 'T2', true, layout({ todo: ['T2', 'T1', 'T3'] })],
+    ['T1', 'T3', false, layout({ todo: ['T2', 'T1', 'T3'] })],
+    ['T1', 'T3', true, layout({ todo: ['T2', 'T3', 'T1'] })],
+    ['T3', 'T1', false, layout({ todo: ['T3', 'T1', 'T2'] })],
+    ['T3', 'T1', true, layout({ todo: ['T1', 'T3', 'T2'] })],
+    ['T1', 'todo', false, layout({ todo: ['T2', 'T3', 'T1'] })],
   ])('moving %s over %s (placeAfter %s)', (activeId, overId, placeAfter, expected) => {
     expect(moveInLayout(layout(), activeId, overId, placeAfter)).toEqual(expected)
   })
 
-  it('returns the same layout when the card is over its own column', () => {
+  it('returns the same layout reference when the card is already in that slot', () => {
     const current = layout()
     expect(moveInLayout(current, 'T1', 'T2', false)).toBe(current)
-    expect(moveInLayout(current, 'T1', 'T2', true)).toBe(current)
-    expect(moveInLayout(current, 'T1', 'todo', false)).toBe(current)
+    expect(moveInLayout(current, 'T3', 'T2', true)).toBe(current)
+    expect(moveInLayout(current, 'T3', 'todo', false)).toBe(current)
     expect(moveInLayout(current, 'T1', 'T1', false)).toBe(current)
   })
 })
@@ -134,6 +141,18 @@ describe('planDrop', () => {
       status: 'in_progress',
       prevId: 'P1',
       nextId: 'P2',
+    })
+  })
+
+  it('respects repositioning inside the target column after crossing into it', () => {
+    const tasks = [...board, card('P2', 'in_progress', 'a1')]
+    // First cross into In progress below P1, then move up above P1.
+    const entered = moveInLayout(layout({ in_progress: ['P1', 'P2'] }), 'T1', 'P1', true)
+    const movedUp = moveInLayout(entered, 'T1', 'P1', false)
+    expect(planDrop(tasks, movedUp, 'T1', 'P1')?.move).toMatchObject({
+      status: 'in_progress',
+      prevId: null,
+      nextId: 'P1',
     })
   })
 
@@ -155,8 +174,9 @@ describe('planDrop', () => {
     expect(planDrop(tasks, preview, 'P1', 'T2')?.move).toMatchObject({ status: 'todo', prevId: 'H', nextId: 'T2' })
   })
 
-  it('uses the card dropped on when the card stays in its column', () => {
-    expect(planDrop(board, layout(), 'T1', 'T3')?.move).toMatchObject({ status: 'todo', prevId: 'T3', nextId: null })
+  it('uses the preview order when the card stays in its column', () => {
+    const preview = moveInLayout(layout(), 'T1', 'T3', true)
+    expect(planDrop(board, preview, 'T1', 'T3')?.move).toMatchObject({ status: 'todo', prevId: 'T3', nextId: null })
   })
 
   it('does nothing when the card is dropped where it already is', () => {

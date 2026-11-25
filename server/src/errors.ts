@@ -46,6 +46,11 @@ export function forbidden(message = 'Forbidden'): AppError {
   return new AppError(403, 'FORBIDDEN', message)
 }
 
+/** Per-IP rate limit exceeded on /api/*. */
+export function rateLimited(message = 'Too many requests. Please slow down and try again.'): AppError {
+  return new AppError(429, 'RATE_LIMITED', message)
+}
+
 /** Writes that carry a body must be JSON (ticket 07). Reported before the body is read. */
 export function unsupportedMediaType(
   message = 'Requests that change data must use Content-Type: application/json',

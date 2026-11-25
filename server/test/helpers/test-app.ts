@@ -36,6 +36,8 @@ export interface HarnessOptions {
   activeTaskLimit?: number
   /** Turns on origin verification (ADR-0006). Omitted means the check is skipped, as in local dev. */
   originSecret?: string
+  /** Rate limiting configuration. Defaults to false in test harnesses so cap tests can send 500 writes. */
+  rateLimit?: AppConfig['rateLimit']
 }
 
 export async function startTestHarness(options: HarnessOptions = {}): Promise<TestHarness> {
@@ -47,6 +49,7 @@ export async function startTestHarness(options: HarnessOptions = {}): Promise<Te
     secureCookie: options.secureCookie ?? false,
     tasks,
     originSecret: options.originSecret,
+    rateLimit: options.rateLimit ?? false,
   }
   const app = createApp(config)
 

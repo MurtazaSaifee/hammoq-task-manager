@@ -66,9 +66,13 @@ const taskSchema = new Schema<TaskRecord>(
   { timestamps: true },
 )
 
+/** Anonymous demo tasks expire 30 days after their last update so Atlas M0 storage stays bounded. */
+export const TASK_TTL_SECONDS = 30 * 24 * 60 * 60
+
 // Every view query filters by owner and the view's deletedAt/archivedAt, then reads a column in rank
 // order (spec: tasks collection).
 taskSchema.index({ ownerId: 1, deletedAt: 1, archivedAt: 1, status: 1, rank: 1 })
+taskSchema.index({ updatedAt: 1 }, { expireAfterSeconds: TASK_TTL_SECONDS })
 
 /** Returns the Task model bound to this connection (safe to call more than once). */
 export function taskModel(connection: Connection): Model<TaskRecord> {

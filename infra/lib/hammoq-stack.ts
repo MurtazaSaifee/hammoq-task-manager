@@ -18,8 +18,12 @@ import type { Construct } from 'constructs'
 export const MONGO_URI_PARAM = '/hammoq-task/mongo-uri'
 export const ORIGIN_SECRET_PARAM = '/hammoq-task/origin-secret'
 
-/** The header CloudFront adds to API requests and the API checks (ticket 07). */
+/** The header CloudFront adds to API requests and the API checks. */
 export const ORIGIN_HEADER = 'X-Origin-Verify'
+
+/** Strict edge CSP matching the self-hosted SPA and adding frame-ancestors 'none'. */
+export const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 export interface HammoqStackProps extends cdk.StackProps {
   /** Route 53 hosted zone for the domain, from .env (HOSTED_ZONE_ID). */
@@ -142,6 +146,47 @@ export class HammoqStack extends cdk.Stack {
     })
 
     // ── CloudFront: /* from S3, /api/* from the HTTP API ────────────────────
+    const securityHeadersPolicy = new cloudfront.ResponseHeadersPolicy(this, 'SecurityHeadersPolicy', {
+      comment: 'Edge CSP, HSTS, DENY framing, nosniff, and strict referrer policy',
+      securityHeadersBehavior: {
+        contentSecurityPolicy: {
+          contentSecurityPolicy: CONTENT_SECURITY_POLICY,
+          override: true,
+        },
+        frameOptions: {
+          frameOption: cloudfront.HeadersFrameOption.DENY,
+          override: true,
+        },
+        strictTransportSecurity: {
+          accessControlMaxAge: cdk.Duration.days(365),
+          includeSubdomains: true,
+          preload: true,
+          override: true,
+        },
+        contentTypeOptions: {
+          override: true,
+        },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+      },
+    })
+
+    const apiOriginRequestPolicy = new cloudfront.OriginRequestPolicy(this, 'ApiOriginRequestPolicy', {
+      comment: 'Forward cookies, query strings, API headers, and CloudFront-Viewer-Address without Host',
+      cookieBehavior: cloudfront.OriginRequestCookieBehavior.all(),
+      queryStringBehavior: cloudfront.OriginRequestQueryStringBehavior.all(),
+      headerBehavior: cloudfront.OriginRequestHeaderBehavior.allowList(
+        'Accept',
+        'Content-Type',
+        'Origin',
+        'Referer',
+        'User-Agent',
+        'CloudFront-Viewer-Address',
+      ),
+    })
+
     const apiDomain = cdk.Fn.select(2, cdk.Fn.split('/', httpApi.attrApiEndpoint))
     const distribution = new cloudfront.Distribution(this, 'SiteDistribution', {
       comment: 'Hammoq task manager',
@@ -158,7 +203,7 @@ export class HammoqStack extends cdk.Stack {
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
-        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+        responseHeadersPolicy: securityHeadersPolicy,
       },
       additionalBehaviors: {
         '/api/*': {
@@ -169,8 +214,8 @@ export class HammoqStack extends cdk.Stack {
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
           cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-          responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+          originRequestPolicy: apiOriginRequestPolicy,
+          responseHeadersPolicy: securityHeadersPolicy,
         },
       },
     })
