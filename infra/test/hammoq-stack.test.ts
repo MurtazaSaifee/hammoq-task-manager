@@ -159,9 +159,9 @@ describe('HammoqStack', () => {
       })
     })
 
-    it('runs the API on Node 22 arm64 with one week of log retention', () => {
+    it('runs the API on Node 24 arm64 with one week of log retention', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
-        Runtime: 'nodejs22.x',
+        Runtime: 'nodejs24.x',
         Architectures: ['arm64'],
         Handler: 'lambda.handler',
         Environment: {

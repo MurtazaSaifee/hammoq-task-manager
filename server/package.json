@@ -6,7 +6,7 @@
   "description": "Express API for the task manager. createApp(config) is the seam; dev.ts runs it locally.",
   "scripts": {
     "dev": "tsx watch src/dev.ts",
-    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.mjs && esbuild src/lambda.ts --bundle --platform=node --format=esm --target=node22 --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\" --outfile=dist/lambda.mjs",
+    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/index.mjs && esbuild src/lambda.ts --bundle --platform=node --format=esm --target=node24 --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\" --outfile=dist/lambda.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
